@@ -1,0 +1,151 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+namespace PdfInsight.Tests.Support;
+
+/// <summary>
+/// Minimal stand-in for llama-server: serves <c>/health</c> and an OpenAI-compatible
+/// <c>/v1/chat/completions</c>. Lets the VLM code path be tested without a model.
+/// </summary>
+public sealed class FakeLlamaServer : IAsyncDisposable
+{
+    private readonly HttpListener _listener = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _loop;
+
+    private FakeLlamaServer(int port)
+    {
+        Port = port;
+        BaseUrl = $"http://127.0.0.1:{port}";
+        _listener.Prefixes.Add(BaseUrl + "/");
+        _listener.Start();
+        _loop = Task.Run(LoopAsync);
+    }
+
+    public int Port { get; }
+
+    public string BaseUrl { get; }
+
+    /// <summary>Text returned as the assistant message.</summary>
+    public string Reply { get; set; } = "text";
+
+    /// <summary>When false, <c>/health</c> answers 503.</summary>
+    public bool Healthy { get; set; } = true;
+
+    /// <summary>When set, <c>/v1/chat/completions</c> answers with this HTTP status instead of 200.</summary>
+    public int? CompletionStatus { get; set; }
+
+    /// <summary>Number of chat-completion requests served.</summary>
+    public int Completions { get; private set; }
+
+    /// <summary>Last request body, useful to assert the image was actually attached.</summary>
+    public string LastBody { get; private set; } = string.Empty;
+
+    public static FakeLlamaServer Start()
+    {
+        // Reserve a free loopback port, then hand it to HttpListener.
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+
+        return new FakeLlamaServer(port);
+    }
+
+    private async Task LoopAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            HttpListenerContext context;
+            try
+            {
+                context = await _listener.GetContextAsync();
+            }
+            catch (Exception) when (_stop.IsCancellationRequested || !_listener.IsListening)
+            {
+                return;
+            }
+            catch (HttpListenerException)
+            {
+                return;
+            }
+
+            _ = Task.Run(() => HandleAsync(context));
+        }
+    }
+
+    private async Task HandleAsync(HttpListenerContext context)
+    {
+        try
+        {
+            var request = context.Request;
+            var response = context.Response;
+
+            if (request.Url?.AbsolutePath == "/health")
+            {
+                response.StatusCode = Healthy ? 200 : 503;
+                await WriteAsync(response, Healthy ? "{\"status\":\"ok\"}" : "{\"status\":\"loading\"}");
+                return;
+            }
+
+            if (request.Url?.AbsolutePath == "/v1/chat/completions")
+            {
+                using var reader = new StreamReader(request.InputStream, Encoding.UTF8);
+                LastBody = await reader.ReadToEndAsync();
+                Completions++;
+
+                if (CompletionStatus is int status)
+                {
+                    response.StatusCode = status;
+                    await WriteAsync(response, "{\"error\":\"injected\"}");
+                    return;
+                }
+
+                var payload =
+                    "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" +
+                    System.Text.Json.JsonSerializer.Serialize(Reply) +
+                    "}}]}";
+                await WriteAsync(response, payload);
+                return;
+            }
+
+            response.StatusCode = 404;
+            await WriteAsync(response, "{}");
+        }
+        catch (Exception)
+        {
+            // Client disconnected; nothing to report in a test double.
+        }
+    }
+
+    private static async Task WriteAsync(HttpListenerResponse response, string body)
+    {
+        var bytes = Encoding.UTF8.GetBytes(body);
+        response.ContentType = "application/json";
+        response.ContentLength64 = bytes.Length;
+        await response.OutputStream.WriteAsync(bytes);
+        response.Close();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        if (_listener.IsListening)
+        {
+            _listener.Stop();
+        }
+
+        _listener.Close();
+        try
+        {
+            await _loop;
+        }
+        catch (Exception)
+        {
+            // Shutdown races are expected in a test double.
+        }
+
+        _stop.Dispose();
+    }
+}

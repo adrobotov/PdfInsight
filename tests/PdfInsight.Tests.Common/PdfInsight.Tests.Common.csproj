@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Shared test helpers (fake llama-server, minimal PDF builder, pipeline factory).
+    Not a test project itself: referenced by PdfInsight.Tests and the two server
+    test projects. Keeping it a plain library avoids the MSB3027 file-lock issue
+    that a direct server-project reference would cause.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PdfInsight.Core\PdfInsight.Core.csproj" />
+  </ItemGroup>
+
+</Project>

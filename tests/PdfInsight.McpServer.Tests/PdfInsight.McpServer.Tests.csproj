@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for the stdio MCP server's tool layer. References the server project on
+    purpose: this is a separate test assembly, so the running-server DLL lock that
+    motivates keeping PdfInsight.Tests server-free does not apply here.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PdfInsight.McpServer\PdfInsight.McpServer.csproj" />
+    <ProjectReference Include="..\PdfInsight.Tests.Common\PdfInsight.Tests.Common.csproj" />
+  </ItemGroup>
+
+</Project>

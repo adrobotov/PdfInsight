@@ -1,0 +1,16 @@
+{
+  "servers": {
+    "pdfinsight": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "D:/Projects/AI/MCPserver01/src/PdfInsight.McpServer/PdfInsight.McpServer.csproj",
+        "--no-build",
+        "-c",
+        "Debug"
+      ]
+    }
+  }
+}

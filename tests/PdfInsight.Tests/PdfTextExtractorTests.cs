@@ -1,0 +1,53 @@
+using PdfInsight.Core.Parsing;
+using PdfInsight.Tests.Support;
+
+namespace PdfInsight.Tests;
+
+public class PdfTextExtractorTests : IDisposable
+{
+    private readonly List<string> _tempFiles = [];
+
+    [Fact]
+    public void Extract_reads_text_from_generated_pdf()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Hello PdfInsight");
+        _tempFiles.Add(path);
+
+        var extractor = new PdfTextExtractor();
+        var (pageCount, pages) = extractor.Extract(path, [1]);
+
+        Assert.Equal(1, pageCount);
+        var page = Assert.Single(pages);
+        Assert.Contains("Hello", page.Text);
+        Assert.Contains("PdfInsight", page.Text);
+        Assert.NotEmpty(page.Blocks.Blocks);
+    }
+
+    [Fact]
+    public void GetPageCount_matches_generated_document()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Count me");
+        _tempFiles.Add(path);
+
+        Assert.Equal(1, new PdfTextExtractor().GetPageCount(path));
+    }
+
+    [Fact]
+    public void Extract_honors_page_numbers()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Page one");
+        _tempFiles.Add(path);
+
+        var (_, pages) = new PdfTextExtractor().Extract(path, [5]);
+
+        Assert.Empty(pages);
+    }
+
+    public void Dispose()
+    {
+        foreach (var file in _tempFiles)
+        {
+            File.Delete(file);
+        }
+    }
+}

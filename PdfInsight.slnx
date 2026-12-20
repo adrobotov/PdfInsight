@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PdfInsight.Core/PdfInsight.Core.csproj" />
+    <Project Path="src/PdfInsight.McpServer/PdfInsight.McpServer.csproj" />
+  </Folder>
+  <Folder Name="/src/PdfInsight.McpWeb/">
+    <Project Path="src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PdfInsight.Tests/PdfInsight.Tests.csproj" />
+    <Project Path="tests/PdfInsight.Tests.Common/PdfInsight.Tests.Common.csproj" />
+    <Project Path="tests/PdfInsight.McpServer.Tests/PdfInsight.McpServer.Tests.csproj" />
+    <Project Path="tests/PdfInsight.McpWeb.Tests/PdfInsight.McpWeb.Tests.csproj" />
+  </Folder>
+</Solution>

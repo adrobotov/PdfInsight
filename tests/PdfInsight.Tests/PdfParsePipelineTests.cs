@@ -1,0 +1,113 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using PdfInsight.Core.Cache;
+using PdfInsight.Core.Models;
+using PdfInsight.Core.Parsing;
+using PdfInsight.Core.Pipeline;
+using PdfInsight.Core.Rendering;
+using PdfInsight.Core.Routing;
+using PdfInsight.Core.Scoring;
+using PdfInsight.Core.Vlm;
+using PdfInsight.Tests.Support;
+
+namespace PdfInsight.Tests;
+
+public class PdfParsePipelineTests : IDisposable
+{
+    private readonly string _cacheDirectory = Path.Combine(Path.GetTempPath(), $"pdfinsight-cache-{Guid.NewGuid():N}");
+    private readonly List<string> _tempFiles = [];
+
+    private PdfParsePipeline CreatePipeline(bool vlmEnabled = false)
+    {
+        var vlmOptions = new VlmOptions { Enabled = vlmEnabled };
+        return new PdfParsePipeline(
+            new PdfTextExtractor(),
+            new PageRouter(new RouterOptions()),
+            new ConfidenceScorer(new ScoringOptions()),
+            new PdfRenderer(new RenderingOptions()),
+            new VlmClient(new HttpClient(), vlmOptions),
+            new FileParseCache(_cacheDirectory),
+            Options.Create(new ScoringOptions()),
+            Options.Create(vlmOptions),
+            Options.Create(new PipelineOptions()),
+            NullLogger<PdfParsePipeline>.Instance);
+    }
+
+    [Fact]
+    public async Task Fast_mode_parses_generated_pdf()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Quarterly report summary with enough characters");
+        _tempFiles.Add(path);
+
+        var result = await CreatePipeline().ParseAsync(path, "fast");
+
+        Assert.Equal(1, result.PagesTotal);
+        var page = Assert.Single(result.Pages);
+        Assert.Equal(PageKind.Text, page.Kind);
+        Assert.Equal("text_layer", page.Engine);
+        Assert.Contains("Quarterly report summary", page.Markdown);
+        Assert.Equal(1, result.Summary.PagesOk);
+    }
+
+    [Fact]
+    public async Task Short_text_page_is_classified_as_scanned()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Short");
+        _tempFiles.Add(path);
+
+        var result = await CreatePipeline().ParseAsync(path, "fast");
+
+        Assert.Equal(PageKind.Scanned, result.Pages[0].Kind);
+        Assert.Equal(string.Empty, result.Pages[0].Markdown);
+    }
+
+    [Fact]
+    public async Task Fast_mode_uses_cache_on_second_call()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Cached content");
+        _tempFiles.Add(path);
+
+        var pipeline = CreatePipeline();
+        var first = await pipeline.ParseAsync(path, "fast");
+        var second = await pipeline.ParseAsync(path, "fast");
+
+        Assert.Equal(first.PagesTotal, second.PagesTotal);
+        Assert.Equal(first.Pages[0].Markdown, second.Pages[0].Markdown);
+    }
+
+    [Fact]
+    public async Task Unknown_mode_throws()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Mode check");
+        _tempFiles.Add(path);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => CreatePipeline().ParseAsync(path, "turbo"));
+    }
+
+    [Fact]
+    public async Task Missing_file_throws()
+    {
+        await Assert.ThrowsAsync<FileNotFoundException>(
+            () => CreatePipeline().ParseAsync(Path.Combine(Path.GetTempPath(), "no-such-file.pdf"), "fast"));
+    }
+
+    public void Dispose()
+    {
+        foreach (var file in _tempFiles)
+        {
+            File.Delete(file);
+        }
+
+        try
+        {
+            if (Directory.Exists(_cacheDirectory))
+            {
+                Directory.Delete(_cacheDirectory, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup.
+        }
+    }
+}
