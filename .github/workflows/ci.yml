@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & test (.NET 10)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Poppler (pdftoppm)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          pdftoppm -v
+
+      - name: Restore
+        run: dotnet restore PdfInsight.slnx
+
+      - name: Build
+        run: dotnet build PdfInsight.slnx -c Release --no-restore
+
+      - name: Test
+        run: dotnet test PdfInsight.slnx -c Release --no-build --logger "trx;LogFileName=results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: '**/TestResults/*.trx'
+
+  docker:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build web image
+        run: docker build -f docker/Dockerfile.web -t pdfinsight/mcp-web:ci .
+
+      - name: Smoke-test the image
+        run: |
+          docker run -d --name smoke -p 5198:8080 \
+            -e PDFINSIGHT_Vlm__Enabled=false \
+            pdfinsight/mcp-web:ci
+          # Ждём подъёма хоста
+          for i in $(seq 1 30); do
+            if curl -fsS -X POST http://localhost:5198/mcp \
+                 -H 'Content-Type: application/json' \
+                 -H 'Accept: application/json, text/event-stream' \
+                 -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+                 -o /dev/null; then
+              echo "MCP endpoint responded"; exit 0
+            fi
+            sleep 2
+          done
+          echo "MCP endpoint did not respond in time" >&2
+          docker logs smoke >&2
+          exit 1
