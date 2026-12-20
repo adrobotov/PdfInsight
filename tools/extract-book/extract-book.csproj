@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    CLI that extracts a whole PDF to a single Markdown file through the
+    PdfInsight.McpWeb HTTP transport (parse_pdf, mode=fast). Batches pages and
+    writes UTF-8 (no BOM). Uses HttpClient directly so it is not subject to the
+    Windows PowerShell 5.1 Invoke-WebRequest quirks.
+
+    Build and run with: dotnet run -c Release - -project "D:\path\book.pdf" out "out.md"
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>PdfInsight.Extract</RootNamespace>
+  </PropertyGroup>
+
+</Project>
