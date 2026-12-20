@@ -16,11 +16,15 @@ var inPdf = args[0];
 var outMd = args[1];
 var endpoint = "http://localhost:5198/mcp";
 var batch = 50;
+// Path as seen by the MCP server (may differ from the host path when the server
+// runs in a container with a mounted volume). Defaults to inPdf.
+var serverPath = (string?)null;
 
 for (var i = 2; i < args.Length; i++)
 {
     if (args[i] == "--endpoint" && i + 1 < args.Length) endpoint = args[++i];
     else if (args[i] == "--batch" && i + 1 < args.Length) batch = int.Parse(args[++i]);
+    else if (args[i] == "--server-path" && i + 1 < args.Length) serverPath = args[++i];
 }
 
 if (!File.Exists(inPdf))
@@ -29,10 +33,11 @@ if (!File.Exists(inPdf))
     return 1;
 }
 
-// The MCP server runs in a container; the path it sees is its own filesystem.
-// If the user passed a Windows path, they must have the file mounted in the
-// container. We forward the path as-is (convert backslashes to forward slashes).
-var pdfArg = inPdf.Replace('\\', '/');
+// The path forwarded to the MCP server. If the server runs in a container with a
+// mounted volume, the host path and the container path differ; --server-path lets
+// the caller supply the container-side path. Otherwise we forward inPdf as-is
+// (backslashes converted to forward slashes for JSON/POSIX friendliness).
+var pdfArg = serverPath ?? inPdf.Replace('\\', '/');
 
 using var http = new HttpClient
 {
