@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+#
+# PdfInsight.McpWeb — HTTP-транспорт MCP (streamable HTTP) поверх инструментов
+# PdfInsight.McpServer. Собирается из исходников репозитория.
+#
+# Build context = корень репозитория (см. docker-compose.yml), чтобы были
+# доступны все проекты решения:
+#   docker build -f docker/Dockerfile.web .
+
+# ---------------------------------------------------------------------------
+# Stage 1: build (SDK)
+# ---------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Копируем только манифесты проектов и восстанавливаем зависимости — слой
+# кэшируется и не пересобирается, пока не меняются .csproj.
+COPY src/PdfInsight.Core/PdfInsight.Core.csproj src/PdfInsight.Core/
+COPY src/PdfInsight.McpServer/PdfInsight.McpServer.csproj src/PdfInsight.McpServer/
+COPY src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj src/PdfInsight.McpWeb/PdfInsight.McpWeb/
+RUN dotnet restore src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj
+
+# Теперь весь исходный код и публикация.
+COPY src/ src/
+RUN dotnet publish src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj \
+        -c Release -o /app/publish --no-restore
+
+# ---------------------------------------------------------------------------
+# Stage 2: runtime
+# ---------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+
+# Poppler (pdftoppm) нужен для растеризации страниц перед отправкой в VLM.
+# ставим без рекомендуемых пакетов, чистим кэш apt.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /app/publish ./
+
+# Сервис слушает на 8080 (ASPNETCORE_URLS задаёт сам рантайм).
+ENV ASPNETCORE_URLS=http://+:8080 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1
+EXPOSE 8080
+
+ENTRYPOINT ["dotnet", "PdfInsight.McpWeb.dll"]

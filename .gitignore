@@ -23,6 +23,10 @@ TestResults/
 ## Node (for npx MCP inspector)
 node_modules/
 
+## Docker local config (пути к моделям) — example остаётся в репозитории
+docker/.env
+docker/models/
+
 ## OS
 Thumbs.db
 Desktop.ini

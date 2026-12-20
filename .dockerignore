@@ -1,0 +1,15 @@
+# Артефакты сборки и кэша — не нужны в контексте образа.
+**/bin/
+**/obj/
+**/TestResults/
+.git/
+.gitignore
+.vs/
+.vscode/
+
+# Локальные данные и мусор.
+parsed_pages/
+*.log
+*.tmp
+docker/.env
+docker/models/

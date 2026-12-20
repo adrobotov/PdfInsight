@@ -16,4 +16,20 @@
     <ProjectReference Include="..\..\PdfInsight.McpServer\PdfInsight.McpServer.csproj" />
   </ItemGroup>
 
+  <!--
+    McpWeb ссылается на PdfInsight.McpServer, у которого свой appsettings.json
+    с CopyToOutputDirectory=PreserveNewest. При publish оба файла (наш и
+    серверный) попадают в выходную папку с одинаковым относительным путём, и
+    разрешение конфликтов (NETSDK1152) падает ещё до CopyFilesToPublishDirectory.
+
+    Лечим на стороне сервера: его appsettings.json не должен становиться
+    content-элементом потребителя. Ниже помечаем приходящий из ссылки файл как
+    never-copy, оставляя нетронутым собственный appsettings.json McpWeb.
+  -->
+  <Target Name="_ExcludeServerAppSettings" BeforeTargets=";ResolveAssemblyReferences">
+    <ItemGroup>
+      <Content Remove="appsettings.json" Condition="'%(Content.Identity)'=='appsettings.json' AND '%(Content.NuGetPackageId)'=='' " />
+    </ItemGroup>
+  </Target>
+
 </Project>

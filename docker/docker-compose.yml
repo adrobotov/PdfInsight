@@ -1,0 +1,68 @@
+# PdfInsight — полный стек в контейнерах:
+#   - llama-cpp: vision-модель Qwen3-VL-4B (OCR/разбор сканов)
+#   - mcp-web:   HTTP-транспорт MCP (PdfInsight.McpWeb)
+#
+# Запуск:
+#   docker compose -f docker/docker-compose.yml up --build
+#
+# MCP-эндпоинт:  http://localhost:8080/mcp
+# Health VLM:     http://localhost:8081/health
+
+name: pdfinsight
+
+services:
+  # -----------------------------------------------------------------------
+  # llama.cpp server с vision-моделью Qwen3-VL-4B.
+  # Готовый образ ggml-org/llama.cpp; модель и mmproj монтируются томом.
+  # -----------------------------------------------------------------------
+  llama-cpp:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: pdfinsight-llama
+    command: >
+      -m /models/Qwen3VL-4B-Instruct-Q4_K_M.gguf
+      --mmproj /models/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf
+      --host 0.0.0.0 --port 8080
+      -ngl 99 --jinja -c 8192 --image-min-tokens 1024
+    volumes:
+      # Локальная папка с моделью (D:\Models\Qwen3-VL-4B на Windows).
+      # Путь можно переопределить переменной окружения MODELS_DIR.
+      - ${MODELS_DIR:-./models}:/models:ro
+    ports:
+      - "8081:8080"
+    # GPU (CUDA) доступен при наличии nvidia-container-toolkit.
+    # На CPU можно убрать блок deploy и добавить -ngl 0 в command.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      # llama-server отдаёт /health; curl есть в базовом образе ggml-org.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # -----------------------------------------------------------------------
+  # PdfInsight.McpWeb — HTTP-транспорт MCP, собирается из исходников.
+  # -----------------------------------------------------------------------
+  mcp-web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    container_name: pdfinsight-mcp-web
+    depends_on:
+      llama-cpp:
+        condition: service_healthy
+    ports:
+      - "5198:8080"
+    environment:
+      # Адрес llama.cpp внутри compose-сети — по имени сервиса, не по IP хоста.
+      PDFINSIGHT_Vlm__BaseUrl: http://llama-cpp:8080
+      PDFINSIGHT_Vlm__Enabled: "true"
+      # Растеризация через pdftoppm (уже в образе), 150 DPI по умолчанию.
+      PDFINSIGHT_Rendering__Dpi: "150"
+    restart: unless-stopped

@@ -13,15 +13,29 @@ MCP-сервер, который разбирает PDF и **сам сообща
 | `inspect_region` | Рендерит область страницы и читает её через VLM | да |
 | `diff_engines` | Сравнивает текстовый слой и VLM постранично, даёт `similarity` и `verdict` | да |
 
+## Проекты решения
+
+| Проект | Тип | Роль |
+|---|---|---|
+| `src/PdfInsight.Core` | библиотека | Ядро: парсинг (PdfPig), растеризация (poppler), скоринг блоков, сравнение текста, клиент к llama-server |
+| `src/PdfInsight.McpServer` | exe (net10.0) | MCP-сервер по **stdio** (JSON-RPC) |
+| `src/PdfInsight.McpWeb` | web (net10.0) | Тот же набор инструментов по **HTTP** (streamable MCP) — удалённый доступ |
+| `tests/PdfInsight.Tests` | xunit | Тесты ядра (82) |
+| `tests/PdfInsight.Tests.Common` | библиотека | Общие хелперы тестов (fake llama-server, генератор PDF, конструктор пайплайна) |
+| `tests/PdfInsight.McpServer.Tests` | xunit | Тесты инструментов stdio-сервера (7) |
+| `tests/PdfInsight.McpWeb.Tests` | xunit | Тесты HTTP-хоста: DI и эндпоинт `/mcp` (5) |
+
+Всего **94 теста**. Сборка решения — `PdfInsight.slnx`.
+
 ## Быстрый старт
 
-Собрать:
+Собрать всё:
 
 ```powershell
-dotnet build src/PdfInsight.McpServer -c Debug
+dotnet build PdfInsight.slnx -c Debug
 ```
 
-Проверить без клиента — сервер по stdio говорит по JSON-RPC:
+Проверить stdio-сервер без клиента — он говорит по JSON-RPC:
 
 ```powershell
 npx @modelcontextprotocol/inspector dotnet run --project src/PdfInsight.McpServer
@@ -72,7 +86,7 @@ claude mcp add pdfinsight -- dotnet run --project D:/Projects/AI/MCPserver01/src
 но отдаёт их не через stdio, а по **HTTP-транспорту MCP** (streamable HTTP) на
 эндпоинте `/mcp`. Логика не дублируется: проект ссылается на сборку
 `PdfInsight.McpServer` и подключает её инструменты через
-`WithToolsFromAssembly`.
+`WithToolsFromAssembly(typeof(PdfInsight.McpServer.Tools.ParsePdfTool).Assembly)`.
 
 Чем отличается от stdio-сервера:
 
@@ -80,6 +94,7 @@ claude mcp add pdfinsight -- dotnet run --project D:/Projects/AI/MCPserver01/src
 |---|---|---|
 | Транспорт | stdin/stdout (JSON-RPC) | HTTP `POST /mcp` |
 | Запуск | `dotnet run --project .../McpServer` | `dotnet run --project .../McpWeb` |
+| Порт | — (stdio) | `5198` (настраивается) |
 | Доступ | локальный, один клиент | по сети, несколько клиентов |
 | Сессия | постоянная (stateful) | stateless — каждый запрос самодостаточен |
 
@@ -106,6 +121,71 @@ claude mcp add --transport http pdfinsight http://localhost:5198/mcp
 
 > HTTP-обёртка полезна, когда сервер нужен нескольким клиентам или с других машин.
 > Для одного локального клиента проще stdio-вариант — без сетевого стека и портов.
+
+### Замечание по сборке (NETSDK1152)
+
+`PdfInsight.McpWeb` ссылается на `PdfInsight.McpServer`, у которого свой
+`appsettings.json` с `CopyToOutputDirectory=PreserveNewest`. При `publish` оба
+файла попадают в выходную папку под одинаковым именем, и разрешение конфликтов
+падает с `NETSDK1152`. В `PdfInsight.McpWeb.csproj` есть target
+`_ExcludeServerAppSettings`, который гасит дублирующий файл до этого шага. Не
+удаляйте его.
+
+## Docker
+
+Полный стек поднимается одной командой: `llama.cpp` с vision-моделью Qwen3-VL-4B
+и HTTP-транспорт MCP (`PdfInsight.McpWeb`).
+
+### Что поднимается
+
+| Сервис | Образ | Порт на хосте | Назначение |
+|---|---|---|---|
+| `llama-cpp` | `ghcr.io/ggml-org/llama.cpp:server` | `8081` | Qwen3-VL-4B: разбор сканов и низкоеуверенных блоков |
+| `mcp-web` | собирается из `docker/Dockerfile.web` | `5198` | MCP по HTTP на `/mcp` |
+
+Модель (~2.3 ГБ + 432 МБ mmproj) **не зашивается в образ** — монтируется томом
+из папки на хосте, так что пересборка образа не тянет веса.
+
+### Подготовка
+
+1. Укажите путь к папке с моделью. Скопируйте пример и поправьте:
+
+   ```powershell
+   Copy-Item docker\.env.example docker\.env
+   notepad docker\.env   # MODELS_DIR=D:\Models\Qwen3-VL-4B
+   ```
+
+   Ожидается, что в `MODELS_DIR` лежат `Qwen3VL-4B-Instruct-Q4_K_M.gguf` и
+   `mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf`.
+
+2. Для GPU (RTX 5060 Ti) нужен установленный `nvidia-container-toolkit`.
+   На CPU уберите блок `deploy.resources` в `docker-compose.yml` и поставьте
+   `-ngl 0` в команде `llama-cpp`.
+
+### Запуск
+
+```powershell
+docker compose -f docker/docker-compose.yml up --build
+```
+
+Готово, когда `llama-cpp` проходит healthcheck (`curl http://localhost:8081/health`)
+и `mcp-web` стартанул. MCP-эндпоинт: `http://localhost:5198/mcp`.
+
+### Подключение клиента
+
+```powershell
+claude mcp add --transport http pdfinsight http://localhost:5198/mcp
+```
+
+### Остановка
+
+```powershell
+docker compose -f docker/docker-compose.yml down
+```
+
+> В `appsettings.json` зашит `Vlm:BaseUrl` для локальной разработки; в Docker
+> адрес VLM переопределяется переменной `PDFINSIGHT_Vlm__BaseUrl` (на имя
+> сервиса `llama-cpp` внутри compose-сети) — см. `docker-compose.yml`.
 
 ## Инструменты
 
@@ -176,15 +256,15 @@ claude mcp add --transport http pdfinsight http://localhost:5198/mcp
 с префиксом `PDFINSIGHT_`:
 
 ```powershell
-$env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8081"
+$env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 $env:PDFINSIGHT_Rendering__Dpi = "200"
 ```
 
 Ключевые параметры:
 
-- `Rendering:PopplerPath` — путь к `pdftoppm`. В репозитории зафиксирован
-  `C:/msys64/ucrt64/bin/pdftoppm.exe`, потому что в `PATH` первым лежит старая
-  версия MiKTeX.
+- `Rendering:PopplerPath` — путь к `pdftoppm`. В `appsettings.json` зафиксирован
+  `C:/msys64/ucrt64/bin/pdftoppm.exe` для локальной разработки; в Docker-образе
+  ставится системный `poppler-utils` и путь не важен.
 - `Rendering:Dpi` — разрешение для VLM (150 по умолчанию). Таблицы читаются лучше на 200.
 - `Scoring:LowConfidenceThreshold` — порог 0.75: ниже него блок попадает в
   `low_confidence_blocks`.
@@ -195,22 +275,22 @@ $env:PDFINSIGHT_Rendering__Dpi = "200"
 ## VLM (llama-server)
 
 Для `fast`-режима VLM не нужен вообще. Для `hybrid`, `inspect_region` и `diff_engines`
-нужен локальный llama-server с vision-моделью.
+нужен llama-server с vision-моделью. Есть два способа его поднять: **Docker**
+(рекомендуется, см. раздел выше) или **нативно на Windows**.
 
-### Что установлено на этой машине
+### Нативно на Windows
 
 | Компонент | Путь |
 |---|---|
-| llama-server | `C:\msys64\ucrt64\bin\llama-server.exe` (0.8.0-dev, UCRT64) |
+| llama-server | `D:\Tools\llama.cpp\build-cuda\bin\llama-server.exe` (CUDA-сборка, sm_120a) |
 | Модель | `D:\Models\Qwen3-VL-4B\Qwen3VL-4B-Instruct-Q4_K_M.gguf` (2.3 GB) |
 | Vision-проектор | `D:\Models\Qwen3-VL-4B\mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf` (432 MB) |
 | Скрипт запуска | `tools/start-vlm.bat` |
+| Сборка CUDA | `tools/build-llama-cuda.bat` |
 
 Модель скачана с [Qwen/Qwen3-VL-4B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF).
-Сборка llama.cpp **не требуется** — пакет `mingw-w64-ucrt-x86_64-llama.cpp` уже стоит
-в MSYS2 UCRT64 и умеет `-mmproj`.
 
-### Запуск
+Запуск:
 
 ```powershell
 tools/start-vlm.bat
@@ -232,21 +312,10 @@ curl http://127.0.0.1:8080/health
 
 ### Про GPU
 
-`--list-devices` показывает, что OpenCL-бэкенд **не поддерживает** RTX 5060 Ti в этой
-сборке:
-
-```
-W ggml_opencl: unsupported GPU 'NVIDIA GeForce RTX 5060 Ti'.
-```
-
-Зато Vulkan её видит, поэтому включён offload (`-ngl 99`):
-
-```
-Vulkan0: NVIDIA GeForce RTX 5060 Ti (16050 MiB, 15172 MiB free)
-```
-
-Если Vulkan по какой-то причине недоступен, уберите `-ngl 99` — модель посчитается
-на CPU (i5-14400F), но заметно медленнее.
+RTX 5060 Ti (Blackwell, sm_120a) требует свежей CUDA-сборки llama.cpp — её и
+собирает `tools/build-llama-cuda.bat`. Старая сборка из MSYS2/OpenCL GPU не
+видела и падала на CPU; CUDA-сборка её поддерживает, поэтому включён offload
+(`-ngl 99`).
 
 `--image-min-tokens 1024` добавлен из-за предупреждения самого llama.cpp: Qwen-VL
 требует минимум 1024 image-token для корректной работы с привязкой к области
@@ -259,13 +328,13 @@ Vulkan0: NVIDIA GeForce RTX 5060 Ti (16050 MiB, 15172 MiB free)
 закладывайте примерно час, поэтому точечный `inspect_region` почти всегда
 выгоднее сплошного `hybrid`.
 
-Сервер не линкуется в процесс PdfInsight — только HTTP и `HttpClient`, поэтому его
-можно держать отдельно и перезапускать независимо.
+VLM-сервер не линкуется в процесс PdfInsight — только HTTP и `HttpClient`, поэтому
+его можно держать отдельно и перезапускать независимо.
 
 ## Диагностика
 
-Логи идут в **stderr** (stdout занят под JSON-RPC — писать туда логи нельзя).
-В Claude Code и Inspector они видны в панели сервера; в консоли:
+Логи stdio-сервера идут в **stderr** (stdout занят под JSON-RPC — писать туда логи
+нельзя). В Claude Code и Inspector они видны в панели сервера; в консоли:
 
 ```powershell
 dotnet run --project src/PdfInsight.McpServer 2>&1 | Select-String -Pattern "warn|fail"
@@ -278,13 +347,13 @@ dotnet run --project src/PdfInsight.McpServer 2>&1 | Select-String -Pattern "war
 ## Тесты и сборка
 
 ```powershell
-dotnet test                                   # 94 теста в трёх проектах
-dotnet build -c Release                        # 0 предупреждений
+dotnet test PdfInsight.slnx                # 94 теста в трёх проектах
+dotnet build PdfInsight.slnx -c Release    # 0 предупреждений
 ```
 
 Тесты разбиты на три проекта под `tests/`:
 
-| Проект | Что покрывает | Ссылки |
+| Проект | Что покрывает | Ссылок |
 |---|---|---|
 | `PdfInsight.Tests` | Ядро: парсинг, скоринг, сравнение текста, кэш, пайплайн, `PdfRect`, Markdown, VLM-клиент | только `PdfInsight.Core` (через `Tests.Common`) |
 | `PdfInsight.McpServer.Tests` | Инструменты stdio-сервера: `parse_pdf`, `inspect_region`, `diff_engines` | `PdfInsight.McpServer` |
@@ -294,12 +363,11 @@ dotnet build -c Release                        # 0 предупреждений
 (`FakeLlamaServer`, `MinimalPdfBuilder`, `TestPipeline`, `PopplerLocator`); сама
 тестов не содержит.
 
-Проект `PdfInsight.Tests` по-прежнему намеренно **не** ссылается на серверные
-проекты: запущенный MCP-сервер держит `PdfInsight.Core.dll` в своём `bin`, и если
-тестовый проект тянул серверный, сборка падала с MSB3027 на копировании DLL.
-Поэтому тесты серверов вынесены в отдельные проекты — так блокировка DLL не
-мешает основной сборке. Не добавляйте ссылку серверного проекта обратно в
-`PdfInsight.Tests`.
+Проект `PdfInsight.Tests` намеренно **не** ссылается на серверные проекты:
+запущенный MCP-сервер держит `PdfInsight.Core.dll` в своём `bin`, и если тестовый
+проект тянул серверный, сборка падала с MSB3027 на копировании DLL. Поэтому тесты
+серверов вынесены в отдельные проекты — так блокировка DLL не мешает основной
+сборке. Не добавляйте ссылку серверного проекта обратно в `PdfInsight.Tests`.
 
 Если нужен однозначный вывод тестов, отключите русский язык CLI:
 
