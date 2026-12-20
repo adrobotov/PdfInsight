@@ -21,8 +21,11 @@ if (-not (Test-Path $InPdf)) { throw "PDF not found: $InPdf" }
 # Copy the PDF into the container if it is running in Docker.
 $useContainer = $false
 if ($Container) {
-    $names = docker ps --filter "name=$Container" --format "{{.Names}" 2>$null
-    if ($names -eq $Container) { $useContainer = $true }
+    # docker inspect returns a non-zero exit code when the container is absent,
+    # so we just try it and ignore errors. No --format templating (PowerShell
+    # would mangle the {{ }} braces).
+    docker inspect $Container 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $useContainer = $true }
 }
 
 if ($useContainer) {
