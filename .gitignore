@@ -27,6 +27,9 @@ node_modules/
 docker/.env
 docker/models/
 
+## Выходные артефакты (результаты извлечения книг через PdfInsight)
+output/
+
 ## OS
 Thumbs.db
 Desktop.ini
