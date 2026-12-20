@@ -86,12 +86,16 @@ public sealed class PdfTextExtractor
         }
 
         var blocks = BlockBuilder.Build(words);
+        
+        // Detect tables and update block types.
+        var updatedBlocks = TableDetector.DetectTables(words, blocks);
+        
         return new ExtractedPage(
             page.Number,
             page.Width,
             page.Height,
             page.Text,
             page.NumberOfImages,
-            blocks);
+            new BlockBuildResult(updatedBlocks, blocks.MedianLineHeight, blocks.MedianFontSize));
     }
 }

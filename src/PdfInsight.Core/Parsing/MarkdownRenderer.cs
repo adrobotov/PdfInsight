@@ -27,6 +27,11 @@ public static class MarkdownRenderer
             {
                 builder.Append("## ").Append(text);
             }
+            else if (block.Type == BlockType.TableGuess)
+            {
+                // Render table blocks as-is; they may contain structured data.
+                builder.Append(text);
+            }
             else
             {
                 builder.Append(text);
