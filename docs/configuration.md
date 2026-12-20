@@ -124,7 +124,7 @@ $env:PDFINSIGHT_Pipeline__MaxParallelVlm = "4"
 | Проект | Файл конфигурации |
 |---|---|
 | `PdfInsight.McpServer` | `src/PdfInsight.McpServer/appsettings.json` |
-| `PdfInsight.McpWeb` | `src/PdfInsight.McpWeb/PdfInsight.McpWeb/appsettings.json` |
+| `PdfInsight.McpWeb` | `src/PdfInsight.McpWeb/appsettings.json` |
 | `PdfInsight.McpWeb` (dev) | `.../appsettings.Development.json` (только уровни логирования) |
 
 Оба файла по умолчанию идентичны. Меняйте оба, если значение должно действовать

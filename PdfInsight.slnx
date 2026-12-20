@@ -4,7 +4,7 @@
     <Project Path="src/PdfInsight.McpServer/PdfInsight.McpServer.csproj" />
   </Folder>
   <Folder Name="/src/PdfInsight.McpWeb/">
-    <Project Path="src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj" />
+    <Project Path="src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PdfInsight.Tests/PdfInsight.Tests.csproj" />

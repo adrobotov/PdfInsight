@@ -89,7 +89,7 @@ dotnet run --project src/PdfInsight.McpWeb -c Debug
 ```
 
 По умолчанию слушает `http://localhost:5198`. Адрес задаётся в
-`src/PdfInsight.McpWeb/PdfInsight.McpWeb/Properties/launchSettings.json` или
+`src/PdfInsight.McpWeb/Properties/launchSettings.json` или
 через `ASPNETCORE_URLS`.
 
 Логи HTTP-хоста идут в обычный stdout (в отличие от stdio-сервера, где stdout

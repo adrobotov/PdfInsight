@@ -35,6 +35,7 @@ builder.Services.Configure<RouterOptions>(configuration.GetSection("Routing"));
 builder.Services.Configure<RenderingOptions>(configuration.GetSection("Rendering"));
 builder.Services.Configure<VlmOptions>(configuration.GetSection("Vlm"));
 builder.Services.Configure<PipelineOptions>(configuration.GetSection("Pipeline"));
+builder.Services.Configure<CacheOptions>(configuration.GetSection("Cache"));
 
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<ScoringOptions>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<RouterOptions>>().Value);
@@ -46,14 +47,15 @@ builder.Services.AddSingleton<PdfTextExtractor>();
 builder.Services.AddSingleton<PageRouter>();
 builder.Services.AddSingleton<ConfidenceScorer>();
 builder.Services.AddSingleton<PdfRenderer>();
-builder.Services.AddSingleton<IParseCache>(_ =>
-    new FileParseCache(configuration.GetSection("Cache:Directory").Value));
+builder.Services.AddSingleton<IParseCache>(sp =>
+    new FileParseCache(sp.GetRequiredService<IOptions<CacheOptions>>().Value));
 
 builder.Services.AddHttpClient<VlmClient>((sp, client) =>
 {
     var options = sp.GetRequiredService<IOptions<VlmOptions>>().Value;
     client.BaseAddress = new Uri(options.BaseUrl);
-    client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+    // Timeout is owned by VlmClient itself (from Vlm:TimeoutSeconds) so manual
+    // composition roots get the same deadline as the host.
 });
 
 builder.Services.AddSingleton<PdfParsePipeline>();

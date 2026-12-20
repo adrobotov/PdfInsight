@@ -12,8 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\PdfInsight.Core\PdfInsight.Core.csproj" />
-    <ProjectReference Include="..\..\PdfInsight.McpServer\PdfInsight.McpServer.csproj" />
+    <ProjectReference Include="..\PdfInsight.Core\PdfInsight.Core.csproj" />
+    <ProjectReference Include="..\PdfInsight.McpServer\PdfInsight.McpServer.csproj" />
   </ItemGroup>
 
   <!--

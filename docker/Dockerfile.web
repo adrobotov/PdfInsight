@@ -17,12 +17,12 @@ WORKDIR /src
 # кэшируется и не пересобирается, пока не меняются .csproj.
 COPY src/PdfInsight.Core/PdfInsight.Core.csproj src/PdfInsight.Core/
 COPY src/PdfInsight.McpServer/PdfInsight.McpServer.csproj src/PdfInsight.McpServer/
-COPY src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj src/PdfInsight.McpWeb/PdfInsight.McpWeb/
-RUN dotnet restore src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj
+COPY src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj src/PdfInsight.McpWeb/
+RUN dotnet restore src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj
 
 # Теперь весь исходный код и публикация.
 COPY src/ src/
-RUN dotnet publish src/PdfInsight.McpWeb/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj \
+RUN dotnet publish src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj \
         -c Release -o /app/publish --no-restore
 
 # ---------------------------------------------------------------------------

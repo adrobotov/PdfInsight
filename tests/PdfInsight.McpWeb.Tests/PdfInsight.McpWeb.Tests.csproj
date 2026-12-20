@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\PdfInsight.McpWeb\PdfInsight.McpWeb\PdfInsight.McpWeb.csproj" />
+    <ProjectReference Include="..\..\src\PdfInsight.McpWeb\PdfInsight.McpWeb.csproj" />
     <ProjectReference Include="..\PdfInsight.Tests.Common\PdfInsight.Tests.Common.csproj" />
   </ItemGroup>
 
