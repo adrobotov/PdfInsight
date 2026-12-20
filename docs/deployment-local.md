@@ -102,7 +102,7 @@ dotnet run --project src/PdfInsight.McpWeb -c Debug
 
 ```powershell
 $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
-$env:PDFINSIGHT_Rendering__PopplerPath = "C:/msys64/ucrt64/bin/pdftoppm.exe"
+$env:PDFINSIGHT_Rendering__PopplerPath = "C:/msys64/ucrt64/bin/pdftoppm.exe"  # если pdftoppm не в PATH
 ```
 
 Полный список параметров — в [configuration.md](configuration.md).

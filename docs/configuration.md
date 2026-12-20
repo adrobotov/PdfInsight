@@ -26,14 +26,14 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
   },
   "Routing": { "MinTextChars": 30 },
   "Rendering": {
-    "PopplerPath": "C:/msys64/ucrt64/bin/pdftoppm.exe",
+    "PopplerPath": "pdftoppm",
     "Dpi": 150,
     "TimeoutSeconds": 60,
     "TempDirectory": null
   },
   "Vlm": {
     "Enabled": true,
-    "BaseUrl": "http://192.168.0.22:8080",
+    "BaseUrl": "http://127.0.0.1:8080",
     "Model": "Qwen3-VL-4B-Instruct-UD-Q4_K_XL.gguf",
     "Temperature": 0.1,
     "MaxTokens": 2048,
@@ -68,7 +68,7 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 
 | Ключ | По умолчанию | Что делает |
 |---|---|---|
-| `PopplerPath` | `C:/msys64/ucrt64/bin/pdftoppm.exe` | Путь к `pdftoppm`. В Docker-образе ставится системный poppler |
+| `PopplerPath` | `pdftoppm` | Путь к `pdftoppm`. По умолчанию ищется в `PATH`; на Windows с MSYS2 может понадобиться полный путь |
 | `Dpi` | `150` | Разрешение для VLM. Таблицы читаются лучше на 200 |
 | `TimeoutSeconds` | `60` | Таймаут одного вызова pdftoppm |
 | `TempDirectory` | `null` | Куда класть временные PNG; `null` = системный temp |
@@ -84,7 +84,7 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 | Ключ | По умолчанию | Что делает |
 |---|---|---|
 | `Enabled` | `true` | Выключатель: при `false` `hybrid` ведёт себя как `fast`, VLM не дёргается |
-| `BaseUrl` | `http://192.168.0.22:8080` | Адрес llama-server |
+| `BaseUrl` | `http://127.0.0.1:8080` | Адрес llama-server |
 | `Model` | `Qwen3-VL-4B-Instruct-UD-Q4_K_XL.gguf` | Имя модели в запросе (llama.cpp его игнорирует) |
 | `Temperature` | `0.1` | Температура генерации |
 | `MaxTokens` | `2048` | Максимум токенов в ответе |

@@ -269,9 +269,9 @@ $env:PDFINSIGHT_Rendering__Dpi = "200"
 
 Ключевые параметры:
 
-- `Rendering:PopplerPath` — путь к `pdftoppm`. В `appsettings.json` зафиксирован
-  `C:/msys64/ucrt64/bin/pdftoppm.exe` для локальной разработки; в Docker-образе
-  ставится системный `poppler-utils` и путь не важен.
+- `Rendering:PopplerPath` — путь к `pdftoppm`. По умолчанию `pdftoppm` (ищется в
+  `PATH`); если он не в `PATH` (например, лежит в MSYS2), укажите полный путь.
+  В Docker-образе ставится системный `poppler-utils`.
 - `Rendering:Dpi` — разрешение для VLM (150 по умолчанию). Таблицы читаются лучше на 200.
 - `Scoring:LowConfidenceThreshold` — порог 0.75: ниже него блок попадает в
   `low_confidence_blocks`.

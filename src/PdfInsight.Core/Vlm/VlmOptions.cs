@@ -7,7 +7,7 @@ public sealed class VlmOptions
     /// Overridable via appsettings.json ("Vlm:BaseUrl") or the PDFINSIGHT_Vlm__BaseUrl
     /// environment variable; the appsettings value takes precedence over this default.
     /// </summary>
-    public string BaseUrl { get; set; } = "http://192.168.0.22:8080";
+    public string BaseUrl { get; set; } = "http://127.0.0.1:8080";
 
     /// <summary>Model name passed through to llama-server; it ignores unknown names.</summary>
     public string Model { get; set; } = "qwen3-vl";

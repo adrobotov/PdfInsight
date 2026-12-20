@@ -76,8 +76,8 @@ environment:
   PDFINSIGHT_Vlm__BaseUrl: http://llama-cpp:8080
 ```
 
-Это перекрывает `Vlm:BaseUrl` из `appsettings.json` (где для локальной разработки
-зашит `http://192.168.0.22:8080`). Механизм переопределения —
+Это перекрывает `Vlm:BaseUrl` из `appsettings.json` (где дефолт —
+`http://127.0.0.1:8080`). Механизм переопределения —
 `AddEnvironmentVariables("PDFINSIGHT_")` в `Program.cs`; подробнее в
 [configuration.md](configuration.md).
 
