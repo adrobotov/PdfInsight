@@ -65,4 +65,7 @@ services:
       PDFINSIGHT_Vlm__Enabled: "true"
       # Растеризация через pdftoppm (уже в образе), 150 DPI по умолчанию.
       PDFINSIGHT_Rendering__Dpi: "150"
+      # В образе pdftoppm системный (из poppler-utils), а не Windows-путь из
+      # appsettings.json — переопределяем, иначе растеризация падает в контейнере.
+      PDFINSIGHT_Rendering__PopplerPath: pdftoppm
     restart: unless-stopped

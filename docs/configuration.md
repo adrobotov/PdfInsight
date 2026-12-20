@@ -73,6 +73,12 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 | `TimeoutSeconds` | `60` | Таймаут одного вызова pdftoppm |
 | `TempDirectory` | `null` | Куда класть временные PNG; `null` = системный temp |
 
+> **Важно для Docker:** в `appsettings.json` зашит Windows-путь к `pdftoppm`,
+> которого нет в Linux-контейнере. `docker-compose.yml` переопределяет
+> `PDFINSIGHT_Rendering__PopplerPath=pdftoppm` (системный из `poppler-utils`).
+> Без этого VLM-путь (`hybrid`, `inspect_region`, `diff_engines`) падает с
+> `Win32Exception` и тихо откатывается к текстовому слою.
+
 ### Vlm — клиент к llama-server
 
 | Ключ | По умолчанию | Что делает |
