@@ -14,6 +14,7 @@ MCP-сервер, который разбирает PDF и **сам сообща
 | [deployment-network.md](deployment-network.md) | Сетевое и контейнерное развёртывание (Docker Compose, GPU) |
 | [configuration.md](configuration.md) | Все параметры `appsettings.json` и переменные окружения |
 | [using-services.md](using-services.md) | Подключение клиентов и работа с тремя инструментами |
+| [batch-extraction.md](batch-extraction.md) | Пакетное извлечение книг в Markdown (`tools/extract-book`) |
 
 ## Три инструмента
 
