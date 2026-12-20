@@ -63,9 +63,10 @@ public class VlmPipelineTests : IAsyncLifetime
     [Fact]
     public async Task Inspect_region_returns_vlm_markdown_and_png_path()
     {
-        var poppler = PopplerLocator.Find();
+        var poppler = PopplerLocator.Find(skipOnMissing: true);
         if (poppler is null)
         {
+            // Skip test when pdftoppm is not available.
             return;
         }
 
@@ -229,6 +230,30 @@ public class VlmPipelineTests : IAsyncLifetime
         Assert.Equal("disagree", comparison.Verdict);
         Assert.Equal(1, result.Summary.PagesDisagree);
         Assert.NotEmpty(comparison.ExtraInVlm);
+    }
+
+    [Fact]
+    public async Task Diff_engines_uses_cache_on_second_call()
+    {
+        var poppler = PopplerLocator.Find();
+        if (poppler is null)
+        {
+            return;
+        }
+
+        _server.Reply = "Quarterly report summary with enough characters";
+        var path = TempPdf("Quarterly report summary with enough characters");
+        var pipeline = Pipeline();
+
+        var first = await pipeline.DiffEnginesAsync(path, pages: null, dpi: null, instruction: null, CancellationToken.None);
+        var completionsAfterFirst = _server.Completions;
+        Assert.True(completionsAfterFirst >= 1);
+
+        var second = await pipeline.DiffEnginesAsync(path, pages: null, dpi: null, instruction: null, CancellationToken.None);
+
+        Assert.Equal(completionsAfterFirst, _server.Completions);
+        Assert.Equal(first.VlmAvailable, second.VlmAvailable);
+        Assert.Equal(first.Summary, second.Summary);
     }
 
     [Fact]

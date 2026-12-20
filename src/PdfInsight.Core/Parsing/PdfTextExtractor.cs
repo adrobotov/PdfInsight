@@ -25,7 +25,7 @@ public sealed class PdfTextExtractor
     }
 
     /// <summary>Reads document metadata and the requested pages from the text layer.</summary>
-    public (int PageCount, IReadOnlyList<ExtractedPage> Pages) Extract(string path, IReadOnlyList<int> pageNumbers)
+    public (int PageCount, IReadOnlyList<ExtractedPage> Pages, DocumentInfo Info) Extract(string path, IReadOnlyList<int> pageNumbers)
     {
         using var stream = File.OpenRead(path);
         using var document = PdfDocument.Open(stream);
@@ -41,7 +41,24 @@ public sealed class PdfTextExtractor
             pages.Add(ExtractPage(document.GetPage(number)));
         }
 
-        return (document.NumberOfPages, pages);
+        return (document.NumberOfPages, pages, ExtractDocumentInfo(document));
+    }
+
+    private static DocumentInfo ExtractDocumentInfo(UglyToad.PdfPig.PdfDocument document)
+    {
+        var info = document.Information;
+        return new DocumentInfo
+        {
+            Title = string.IsNullOrWhiteSpace(info.Title) ? null : info.Title,
+            Author = string.IsNullOrWhiteSpace(info.Author) ? null : info.Author,
+            Subject = string.IsNullOrWhiteSpace(info.Subject) ? null : info.Subject,
+            Keywords = string.IsNullOrWhiteSpace(info.Keywords) ? null : info.Keywords,
+            Creator = string.IsNullOrWhiteSpace(info.Creator) ? null : info.Creator,
+            Producer = string.IsNullOrWhiteSpace(info.Producer) ? null : info.Producer,
+            PagesCount = document.NumberOfPages,
+            // PdfPig does not expose document language directly; leave null for now.
+            Language = null,
+        };
     }
 
     private static ExtractedPage ExtractPage(Page page)

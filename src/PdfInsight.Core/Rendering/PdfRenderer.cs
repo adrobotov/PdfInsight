@@ -104,6 +104,12 @@ public sealed class PdfRenderer(RenderingOptions options)
         catch (OperationCanceledException)
         {
             TryKill(process);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // Caller cancelled: propagate so the pipeline's cancellation contract holds.
+                throw;
+            }
+
             throw new TimeoutException($"'{exe}' did not finish within the configured timeout.");
         }
 

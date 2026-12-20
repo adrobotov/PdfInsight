@@ -8,6 +8,7 @@ using PdfInsight.Core.Parsing;
 using PdfInsight.Core.Rendering;
 using PdfInsight.Core.Routing;
 using PdfInsight.Core.Scoring;
+using PdfInsight.Core.Security;
 using PdfInsight.Core.Vlm;
 
 namespace PdfInsight.Core.Pipeline;
@@ -38,6 +39,7 @@ public sealed class PdfParsePipeline(
     PdfRenderer renderer,
     VlmClient vlm,
     IParseCache cache,
+    IFileAccessPolicy fileAccessPolicy,
     IOptions<ScoringOptions> scoringOptions,
     IOptions<VlmOptions> vlmOptions,
     IOptions<PipelineOptions> pipelineOptions,
@@ -52,12 +54,18 @@ public sealed class PdfParsePipeline(
         "Re-read the region from the image and return the corrected text. " +
         "Do not invent or guess values that are not visible.";
 
+    // Rendered region PNGs are handed back to the client, but they are disposable
+    // temp files: prune anything older than this so the temp directory stays bounded.
+    private static readonly TimeSpan TempPngTtl = TimeSpan.FromHours(24);
+
     public async Task<ParseResult> ParseAsync(
         string path,
         string mode = "fast",
         string? pages = null,
         CancellationToken cancellationToken = default)
     {
+        fileAccessPolicy.Validate(path);
+
         if (!File.Exists(path))
         {
             throw new FileNotFoundException("PDF file not found.", path);
@@ -74,18 +82,29 @@ public sealed class PdfParsePipeline(
         var cached = await cache.TryReadAsync(cacheKey, cancellationToken);
         if (cached is not null)
         {
-            logger.LogDebug("Cache hit for {Path} ({Mode}).", path, mode);
-            return System.Text.Json.JsonSerializer.Deserialize<ParseResult>(cached)
-                   ?? throw new InvalidOperationException("Corrupted cache entry.");
+            try
+            {
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<ParseResult>(cached);
+                if (parsed is not null)
+                {
+                    logger.LogDebug("Cache hit for {Path} ({Mode}).", path, mode);
+                    return parsed;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Corrupted cache entry: fall through, re-parse, and overwrite below.
+                logger.LogDebug("Discarding corrupted cache entry for {Path} ({Mode}).", path, mode);
+            }
         }
 
-        var (pageCount, extracted) = await Task.Run(
+        var (pageCount, extracted, documentInfo) = await Task.Run(
             () =>
             {
                 var count = extractor.GetPageCount(path);
                 var numbers = PageRangeParser.Parse(pages, count);
-                var (_, extractedPages) = extractor.Extract(path, numbers);
-                return (count, extractedPages);
+                var (_, extractedPages, info) = extractor.Extract(path, numbers);
+                return (count, extractedPages, info);
             },
             cancellationToken);
 
@@ -125,6 +144,8 @@ public sealed class PdfParsePipeline(
         int? dpi,
         CancellationToken cancellationToken = default)
     {
+        fileAccessPolicy.Validate(path);
+
         if (!File.Exists(path))
         {
             throw new FileNotFoundException("PDF file not found.", path);
@@ -145,7 +166,7 @@ public sealed class PdfParsePipeline(
             throw new ArgumentException("bbox must be [x, y, w, h] in PDF points.", nameof(bbox));
         }
 
-        var pageHeight = GetPageHeight(path, pageNumber);
+        var pageHeight = GetPageHeight(path, pageNumber, cancellationToken);
         var effectiveDpi = dpi ?? renderer.Options.Dpi;
         var png = await renderer.RenderPageAsync(path, pageNumber, pageHeight, effectiveDpi, crop, cancellationToken);
 
@@ -177,12 +198,42 @@ public sealed class PdfParsePipeline(
         string? instruction = null,
         CancellationToken cancellationToken = default)
     {
+        fileAccessPolicy.Validate(path);
+
         if (!File.Exists(path))
         {
             throw new FileNotFoundException("PDF file not found.", path);
         }
 
         var fileInfo = new FileInfo(path);
+        var effectiveDpi = dpi ?? renderer.Options.Dpi;
+        var cacheKey = new ParseCacheKey(
+            fileInfo.FullName,
+            fileInfo.LastWriteTimeUtc,
+            fileInfo.Length,
+            "diff",
+            pages,
+            $"dpi:{effectiveDpi}|{instruction ?? string.Empty}");
+
+        var cached = await cache.TryReadAsync(cacheKey, cancellationToken);
+        if (cached is not null)
+        {
+            try
+            {
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<DiffResult>(cached);
+                if (parsed is not null)
+                {
+                    logger.LogDebug("Cache hit for {Path} (diff).", path);
+                    return parsed;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Corrupted cache entry: fall through, re-compare, and overwrite below.
+                logger.LogDebug("Discarding corrupted cache entry for {Path} (diff).", path);
+            }
+        }
+
         var (pageCount, extracted) = await Task.Run(
             () =>
             {
@@ -219,8 +270,7 @@ public sealed class PdfParsePipeline(
             };
         }
 
-        var heights = GetPageHeights(path, extracted.Select(page => page.Number).ToList());
-        var effectiveDpi = dpi ?? renderer.Options.Dpi;
+        var heights = GetPageHeights(path, extracted.Select(page => page.Number).ToList(), cancellationToken);
         var effectiveInstruction = string.IsNullOrWhiteSpace(instruction) ? InstructionPage : instruction;
         using var throttle = new SemaphoreSlim(pipelineOptions.Value.MaxParallelVlm);
         var comparisons = new ConcurrentDictionary<int, PageComparison>();
@@ -267,7 +317,7 @@ public sealed class PdfParsePipeline(
             .Select(comparison => comparison!)
             .ToList();
 
-        return new DiffResult
+        var result = new DiffResult
         {
             File = fileInfo.Name,
             Mtime = fileInfo.LastWriteTimeUtc,
@@ -276,6 +326,10 @@ public sealed class PdfParsePipeline(
             Pages = ordered,
             Summary = BuildDiffSummary(ordered),
         };
+
+        var payload = System.Text.Json.JsonSerializer.Serialize(result);
+        await cache.WriteAsync(cacheKey, payload, cancellationToken);
+        return result;
     }
 
     private async Task<PageComparison> ComparePage(
@@ -324,11 +378,11 @@ public sealed class PdfParsePipeline(
         var kind = router.Classify(page.Text, page.ImageCount);
         var scored = ScoreBlocks(page.Blocks);
         
-        // Fix encoding issues: detect and repair mojibake (CP1251 text read as Latin-1)
+        // Repair mojibake (CP1251 text read as Latin-1) when the block looks like it.
         var fixedScored = scored.Select(block => new PdfBlock
         {
             Index = block.Index,
-            Text = FixMojibake(block.Text),
+            Text = MojibakeRepairer.Repair(block.Text),
             Type = block.Type,
             Bbox = block.Bbox,
             DigitRatio = block.DigitRatio,
@@ -342,7 +396,7 @@ public sealed class PdfParsePipeline(
 
         var confidence = fixedScored.Count == 0
             ? 0
-            : fixedScored.Average(block => block.Confidence);
+            : scorer.ComputePageConfidence(fixedScored);
 
         var lowConfidence = fixedScored
             .Where(block => block.Confidence < scoringOptions.Value.LowConfidenceThreshold)
@@ -365,48 +419,6 @@ public sealed class PdfParsePipeline(
             Blocks = fixedScored,
             LowConfidenceBlocks = lowConfidence,
         };
-    }
-    
-    /// <summary>
-    /// Fixes mojibake: detects Russian text encoded as CP1251 but read as Latin-1,
-    /// and converts it back to proper UTF-8 Russian text.
-    /// </summary>
-    private static string FixMojibake(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return text;
-            
-        // Common mojibake patterns for Russian CP1251 text
-        // Note: each key appears only once to avoid duplicate key errors
-        var mojibakeMap = new Dictionary<char, char>
-        {
-            // Uppercase Latin-1 → Cyrillic uppercase
-            {'Ò', 'Т'}, {'Ó', 'У'}, {'Ô', 'Ф'}, {'Å', 'Е'}, {'Æ', 'Ж'},
-            {'Ç', 'Г'}, {'È', 'И'}, {'É', 'Й'}, {'Ê', 'К'}, {'Ë', 'Л'},
-            {'Ì', 'М'}, {'Í', 'Н'}, {'Î', 'О'}, {'Ï', 'П'}, {'Ð', 'Р'},
-            {'Ñ', 'С'}, {'Ö', 'Ц'}, {'×', 'Ч'}, {'Ø', 'Ш'}, {'Ù', 'Щ'},
-            {'Ú', 'Ъ'}, {'Û', 'Ы'}, {'Ü', 'Ь'}, {'Ý', 'Э'}, {'Þ', 'Ю'},
-            {'ß', 'Я'}, {'Â', 'А'},
-            
-            // Lowercase Latin-1 → Cyrillic lowercase
-            {'à', 'а'}, {'á', 'б'}, {'â', 'в'}, {'ã', 'г'}, {'ä', 'д'},
-            {'å', 'е'}, {'æ', 'ж'}, {'ç', 'з'}, {'è', 'и'}, {'é', 'й'},
-            {'ê', 'к'}, {'ë', 'л'}, {'ì', 'м'}, {'í', 'н'}, {'î', 'о'},
-            {'ï', 'п'}, {'ð', 'р'}, {'ñ', 'с'}, {'ò', 'т'}, {'ó', 'у'},
-            {'ö', 'ц'}, {'÷', 'ч'}, {'ø', 'ш'}, {'ù', 'щ'}, {'ú', 'ъ'},
-            {'û', 'ы'}, {'ü', 'ь'}, {'ý', 'э'}, {'þ', 'ю'}, {'ÿ', 'я'},
-        };
-        
-        var result = new System.Text.StringBuilder(text.Length);
-        foreach (var ch in text)
-        {
-            if (mojibakeMap.ContainsKey(ch))
-                result.Append(mojibakeMap[ch]);
-            else
-                result.Append(ch);
-        }
-        
-        return result.ToString();
     }
 
     private IReadOnlyList<PdfBlock> ScoreBlocks(BlockBuildResult build)
@@ -446,8 +458,8 @@ public sealed class PdfParsePipeline(
             return;
         }
 
-        var heights = GetPageHeights(path, pages.Select(page => page.Page).ToList());
-        using var throttle = new SemaphoreSlim(pipelineOptions.Value.MaxParallelVlm);
+        var heights = GetPageHeights(path, pages.Select(page => page.Page).ToList(), cancellationToken);
+        using var globalLimiter = new VlmConcurrencyLimiter(pipelineOptions.Value.MaxParallelVlm);
         var repaired = new ConcurrentDictionary<int, ParsedPage>();
 
         await Parallel.ForEachAsync(
@@ -455,7 +467,7 @@ public sealed class PdfParsePipeline(
             new ParallelOptions { MaxDegreeOfParallelism = pipelineOptions.Value.MaxParallelVlm, CancellationToken = cancellationToken },
             async (page, token) =>
             {
-                await throttle.WaitAsync(token);
+                await globalLimiter.AcquireAsync(token);
                 try
                 {
                     repaired[page.Page] = await RepairPageAsync(path, page, heights, token);
@@ -470,7 +482,7 @@ public sealed class PdfParsePipeline(
                 }
                 finally
                 {
-                    throttle.Release();
+                    globalLimiter.Release();
                 }
             });
 
@@ -520,8 +532,9 @@ public sealed class PdfParsePipeline(
         };
     }
 
-    private double GetPageHeight(string path, int pageNumber)
+    private double GetPageHeight(string path, int pageNumber, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         // PdfPig does not close a caller-supplied stream, so own it explicitly:
         // leaving it open keeps the PDF locked on Windows.
         using var stream = File.OpenRead(path);
@@ -529,13 +542,15 @@ public sealed class PdfParsePipeline(
         return document.GetPage(pageNumber).Height;
     }
 
-    private IReadOnlyDictionary<int, double> GetPageHeights(string path, IReadOnlyList<int> pageNumbers)
+    private IReadOnlyDictionary<int, double> GetPageHeights(string path, IReadOnlyList<int> pageNumbers, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
         using var document = UglyToad.PdfPig.PdfDocument.Open(stream);
         var heights = new Dictionary<int, double>();
         foreach (var number in pageNumbers)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (number >= 1 && number <= document.NumberOfPages)
             {
                 heights[number] = document.GetPage(number).Height;
@@ -565,6 +580,7 @@ public sealed class PdfParsePipeline(
         {
             var directory = Path.Combine(Path.GetTempPath(), "pdfinsight-regions");
             Directory.CreateDirectory(directory);
+            PruneOldPngs(directory);
             var file = Path.Combine(directory, $"region-{Guid.NewGuid():N}.png");
             await File.WriteAllBytesAsync(file, png, cancellationToken);
             return file;
@@ -572,6 +588,42 @@ public sealed class PdfParsePipeline(
         catch (IOException)
         {
             return null;
+        }
+    }
+
+    private static void PruneOldPngs(string directory)
+    {
+        var cutoff = DateTime.UtcNow - TempPngTtl;
+        try
+        {
+            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("region-*.png"))
+            {
+                if (file.LastWriteTimeUtc < cutoff)
+                {
+                    TryDeleteFile(file);
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup; a stale temp file must not fail the request.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void TryDeleteFile(FileInfo file)
+    {
+        try
+        {
+            file.Delete();
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

@@ -75,6 +75,60 @@ public class FileParseCacheTests : IDisposable
         Assert.NotEqual("all", Key(pages: "1-3").PagesHash);
     }
 
+    [Fact]
+    public async Task Write_leaves_no_temporary_files()
+    {
+        var cache = new FileParseCache(_root);
+
+        await cache.WriteAsync(Key(), "payload");
+
+        var files = Directory.GetFiles(_root);
+        Assert.Single(files);
+        Assert.EndsWith(".json", files[0]);
+    }
+
+    [Fact]
+    public async Task Expired_entries_are_evicted_on_write()
+    {
+        var cache = new FileParseCache(new CacheOptions { Directory = _root, TtlHours = 1, MaxSizeMb = 0 });
+        var oldKey = Key(path: "/docs/old.pdf");
+        await cache.WriteAsync(oldKey, "old");
+
+        var oldFile = Path.Combine(_root, oldKey.FileName);
+        File.SetLastWriteTimeUtc(oldFile, DateTime.UtcNow.AddHours(-2));
+
+        var newKey = Key(path: "/docs/new.pdf");
+        await cache.WriteAsync(newKey, "new");
+
+        Assert.Null(await cache.TryReadAsync(oldKey));
+        Assert.Equal("new", await cache.TryReadAsync(newKey));
+    }
+
+    [Fact]
+    public async Task Oversized_cache_evicts_the_oldest_entry()
+    {
+        var cache = new FileParseCache(new CacheOptions { Directory = _root, MaxSizeMb = 1, TtlHours = 0 });
+        var firstKey = Key(path: "/docs/first.pdf");
+        await cache.WriteAsync(firstKey, new string('a', 600 * 1024));
+        File.SetLastWriteTimeUtc(Path.Combine(_root, firstKey.FileName), DateTime.UtcNow.AddMinutes(-10));
+
+        var secondKey = Key(path: "/docs/second.pdf");
+        await cache.WriteAsync(secondKey, new string('b', 600 * 1024));
+
+        Assert.Null(await cache.TryReadAsync(firstKey));
+        Assert.Equal(600 * 1024, (await cache.TryReadAsync(secondKey))?.Length);
+    }
+
+    [Fact]
+    public void Variant_is_part_of_the_cache_file_name()
+    {
+        var plain = Key(pages: "1-3");
+        var variant = plain with { Variant = "dpi:150" };
+
+        Assert.NotEqual(plain.FileName, variant.FileName);
+        Assert.NotNull(plain.FileName);
+    }
+
     public void Dispose()
     {
         try

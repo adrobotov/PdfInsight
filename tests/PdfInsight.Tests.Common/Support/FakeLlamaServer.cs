@@ -36,6 +36,9 @@ public sealed class FakeLlamaServer : IAsyncDisposable
     /// <summary>When set, <c>/v1/chat/completions</c> answers with this HTTP status instead of 200.</summary>
     public int? CompletionStatus { get; set; }
 
+    /// <summary>When positive, every response is delayed by this long before being sent.</summary>
+    public TimeSpan ResponseDelay { get; set; } = TimeSpan.Zero;
+
     /// <summary>Number of chat-completion requests served.</summary>
     public int Completions { get; private set; }
 
@@ -81,6 +84,11 @@ public sealed class FakeLlamaServer : IAsyncDisposable
         {
             var request = context.Request;
             var response = context.Response;
+
+            if (ResponseDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(ResponseDelay);
+            }
 
             if (request.Url?.AbsolutePath == "/health")
             {

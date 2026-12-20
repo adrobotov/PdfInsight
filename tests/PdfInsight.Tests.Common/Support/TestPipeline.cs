@@ -6,6 +6,7 @@ using PdfInsight.Core.Pipeline;
 using PdfInsight.Core.Rendering;
 using PdfInsight.Core.Routing;
 using PdfInsight.Core.Scoring;
+using PdfInsight.Core.Security;
 using PdfInsight.Core.Vlm;
 
 namespace PdfInsight.Tests.Support;
@@ -34,6 +35,7 @@ public static class TestPipeline
             new PdfRenderer(renderingOptions),
             new VlmClient(new HttpClient { BaseAddress = new Uri(baseUrl) }, vlmOptions),
             new FileParseCache(cacheDirectory),
+            new AllowAllFileAccessPolicy(),
             Options.Create(new ScoringOptions()),
             Options.Create(vlmOptions),
             Options.Create(pipelineOptions ?? new PipelineOptions()),

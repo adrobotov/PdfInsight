@@ -4,9 +4,13 @@ namespace PdfInsight.Core.Parsing;
 /// Parses the <c>pages</c> argument of the MCP tools: "5-20", "1,3,7",
 /// "10-5" (reversed), or empty/null for the whole document.
 /// Out-of-range pages are silently dropped.
+/// Limits the total number of pages requested to prevent resource exhaustion.
 /// </summary>
 public static class PageRangeParser
 {
+    /// <summary>Maximum number of pages that can be requested in a single call.</summary>
+    private const int MaxPagesLimit = 1000;
+
     public static IReadOnlyList<int> Parse(string? spec, int pageCount)
     {
         if (pageCount <= 0)
@@ -16,12 +20,20 @@ public static class PageRangeParser
 
         if (string.IsNullOrWhiteSpace(spec))
         {
-            return Enumerable.Range(1, pageCount).ToList();
+            // Limit the default range as well.
+            var count = Math.Min(pageCount, MaxPagesLimit);
+            return Enumerable.Range(1, count).ToList();
         }
 
         var result = new SortedSet<int>();
         foreach (var part in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
+            // Stop if we've reached the limit.
+            if (result.Count >= MaxPagesLimit)
+            {
+                break;
+            }
+
             var dash = part.IndexOf('-', StringComparison.Ordinal);
             if (dash < 0)
             {
@@ -39,6 +51,12 @@ public static class PageRangeParser
             for (var page = from; page <= to; page++)
             {
                 Add(result, page, pageCount);
+                
+                // Stop early if we hit the limit within a range.
+                if (result.Count >= MaxPagesLimit)
+                {
+                    break;
+                }
             }
         }
 

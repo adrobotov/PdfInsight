@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.Server;
 using PdfInsight.Core.Cache;
@@ -6,6 +9,7 @@ using PdfInsight.Core.Pipeline;
 using PdfInsight.Core.Rendering;
 using PdfInsight.Core.Routing;
 using PdfInsight.Core.Scoring;
+using PdfInsight.Core.Security;
 using PdfInsight.Core.Vlm;
 
 // PdfInsight.McpWeb — транспортная обёртка над PdfInsight.McpServer.
@@ -36,6 +40,19 @@ builder.Services.Configure<RenderingOptions>(configuration.GetSection("Rendering
 builder.Services.Configure<VlmOptions>(configuration.GetSection("Vlm"));
 builder.Services.Configure<PipelineOptions>(configuration.GetSection("Pipeline"));
 builder.Services.Configure<CacheOptions>(configuration.GetSection("Cache"));
+builder.Services.Configure<FileAccessOptions>(configuration.GetSection("FileAccess"));
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+{
+    // Limit request body size to prevent DoS (default is ~128 MB, reduce to 10 MB).
+    options.MultipartBodyLengthLimit = 10 * 1024 * 1024;
+});
+
+builder.Services.Configure<KestrelServerOptions>(options =>
+{
+    // Limit concurrent connections to prevent resource exhaustion.
+    options.Limits.MaxConcurrentConnections = 100;
+    options.Limits.MaxRequestBodySize = 10 * 1024 * 1024; // 10 MB
+});
 
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<ScoringOptions>>().Value);
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<RouterOptions>>().Value);
@@ -49,6 +66,15 @@ builder.Services.AddSingleton<ConfidenceScorer>();
 builder.Services.AddSingleton<PdfRenderer>();
 builder.Services.AddSingleton<IParseCache>(sp =>
     new FileParseCache(sp.GetRequiredService<IOptions<CacheOptions>>().Value));
+
+// Register file access policy: use the restrictive policy if enabled, otherwise allow all.
+builder.Services.AddSingleton<IFileAccessPolicy>(sp =>
+{
+    var options = sp.GetRequiredService<IOptions<FileAccessOptions>>().Value;
+    return options.Enabled
+        ? new DirectoryRestrictionFileAccessPolicy(sp.GetRequiredService<IOptions<FileAccessOptions>>())
+        : new AllowAllFileAccessPolicy();
+});
 
 builder.Services.AddHttpClient<VlmClient>((sp, client) =>
 {

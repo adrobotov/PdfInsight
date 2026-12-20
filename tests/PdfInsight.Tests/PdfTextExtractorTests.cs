@@ -14,7 +14,7 @@ public class PdfTextExtractorTests : IDisposable
         _tempFiles.Add(path);
 
         var extractor = new PdfTextExtractor();
-        var (pageCount, pages) = extractor.Extract(path, [1]);
+        var (pageCount, pages, _) = extractor.Extract(path, [1]);
 
         Assert.Equal(1, pageCount);
         var page = Assert.Single(pages);
@@ -38,7 +38,7 @@ public class PdfTextExtractorTests : IDisposable
         var path = MinimalPdfBuilder.WriteToTempFile("Page one");
         _tempFiles.Add(path);
 
-        var (_, pages) = new PdfTextExtractor().Extract(path, [5]);
+        var (_, pages, _) = new PdfTextExtractor().Extract(path, [5]);
 
         Assert.Empty(pages);
     }

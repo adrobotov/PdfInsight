@@ -106,7 +106,7 @@ public sealed class VlmClient
             {
                 if (response.IsSuccessStatusCode)
                 {
-                    return await ReadContentAsync(response, cancellationToken);
+                    return await ReadContentAsync(response, _options.MaxResponseBodyBytes, cancellationToken);
                 }
 
                 var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -127,15 +127,31 @@ public sealed class VlmClient
         throw lastError ?? new VlmUnavailableException("llama-server request failed.");
     }
 
-    private static async Task<string> ReadContentAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task<string> ReadContentAsync(HttpResponseMessage response, long maxBodyBytes, CancellationToken cancellationToken)
     {
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        // Guard against a huge or malicious response: read only up to the limit.
+        using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var ms = new MemoryStream(Math.Max(1024, (int)Math.Min(maxBodyBytes, 64 * 1024 * 1024)));
+        var buffer = new byte[81920];
+        int totalRead = 0;
+        int read;
+        while ((read = await contentStream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (totalRead + read > maxBodyBytes)
+            {
+                throw new VlmUnavailableException($"llama-server response exceeds {maxBodyBytes} bytes.");
+            }
+            await ms.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            totalRead += read;
+        }
+
+        var json = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+        using var document = System.Text.Json.JsonDocument.Parse(json);
         var root = document.RootElement;
 
         // Some llama-server builds answer 200 with an error object; surface it instead of
         // reporting a confusing "unexpected response".
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error))
+        if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("error", out var error))
         {
             throw new VlmUnavailableException($"llama-server error: {Trim(error.GetRawText())}");
         }
@@ -151,7 +167,7 @@ public sealed class VlmClient
         catch (KeyNotFoundException)
         {
             throw new VlmUnavailableException(
-                $"Unexpected llama-server response: {Trim(root.GetRawText())}");
+                $"Unexpected llama-server response: {Trim(json)}");
         }
     }
 

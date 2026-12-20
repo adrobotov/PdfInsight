@@ -3,7 +3,10 @@ namespace PdfInsight.Tests.Support;
 /// <summary>Locates the real pdftoppm so integration tests can skip cleanly when it is absent.</summary>
 public static class PopplerLocator
 {
-    public static string? Find()
+    /// <summary>
+    /// Finds pdftoppm executable. Throws if not found and skipOnMissing=false.
+    /// </summary>
+    public static string? Find(bool skipOnMissing = false)
     {
         var fromEnv = Environment.GetEnvironmentVariable("PDFINSIGHT_TEST_POPPLER");
         if (!string.IsNullOrEmpty(fromEnv) && File.Exists(fromEnv))
@@ -25,6 +28,12 @@ public static class PopplerLocator
             {
                 // Malformed PATH entry; ignore.
             }
+        }
+
+        if (!skipOnMissing)
+        {
+            throw new InvalidOperationException(
+                "pdftoppm not found. Install poppler-utils or set PDFINSIGHT_TEST_POPPLER environment variable.");
         }
 
         return null;

@@ -62,6 +62,27 @@ public sealed partial class ConfidenceScorer(ScoringOptions options)
         };
     }
 
+    /// <summary>
+    /// Computes the page-level confidence weight: average block confidence weighted by block size.
+    /// </summary>
+    public double ComputePageConfidence(IEnumerable<PdfBlock> blocks)
+    {
+        var blockList = blocks.ToList();
+        if (blockList.Count == 0)
+        {
+            return 0;
+        }
+
+        var totalWeight = blockList.Sum(b => Math.Max(1, b.Text.Length));
+        if (totalWeight == 0)
+        {
+            return 0;
+        }
+
+        var weightedSum = blockList.Sum(b => b.Confidence * Math.Max(1, b.Text.Length));
+        return Math.Clamp(weightedSum / totalWeight, 0.0, 1.0);
+    }
+
     private static double ComputeDigitRatio(string text)
     {
         if (text.Length == 0)

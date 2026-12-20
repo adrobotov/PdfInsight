@@ -9,6 +9,7 @@ using PdfInsight.Core.Pipeline;
 using PdfInsight.Core.Rendering;
 using PdfInsight.Core.Routing;
 using PdfInsight.Core.Scoring;
+using PdfInsight.Core.Security;
 using PdfInsight.Core.Vlm;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -31,6 +32,8 @@ builder.Services.Configure<RouterOptions>(configuration.GetSection("Routing"));
 builder.Services.Configure<RenderingOptions>(configuration.GetSection("Rendering"));
 builder.Services.Configure<VlmOptions>(configuration.GetSection("Vlm"));
 builder.Services.Configure<PipelineOptions>(configuration.GetSection("Pipeline"));
+builder.Services.Configure<CacheOptions>(configuration.GetSection("Cache"));
+builder.Services.Configure<FileAccessOptions>(configuration.GetSection("FileAccess"));
 
 // Services take the concrete options objects in their constructors, so unwrap
 // IOptions<T> into the container as well.
@@ -44,14 +47,24 @@ builder.Services.AddSingleton<PdfTextExtractor>();
 builder.Services.AddSingleton<PageRouter>();
 builder.Services.AddSingleton<ConfidenceScorer>();
 builder.Services.AddSingleton<PdfRenderer>();
-builder.Services.AddSingleton<IParseCache>(_ =>
-    new FileParseCache(configuration.GetSection("Cache:Directory").Value));
+builder.Services.AddSingleton<IParseCache>(sp =>
+    new FileParseCache(sp.GetRequiredService<IOptions<CacheOptions>>().Value));
+
+// Register file access policy: use the restrictive policy if enabled, otherwise allow all.
+builder.Services.AddSingleton<IFileAccessPolicy>(sp =>
+{
+    var options = sp.GetRequiredService<IOptions<FileAccessOptions>>().Value;
+    return options.Enabled
+        ? new DirectoryRestrictionFileAccessPolicy(sp.GetRequiredService<IOptions<FileAccessOptions>>())
+        : new AllowAllFileAccessPolicy();
+});
 
 builder.Services.AddHttpClient<VlmClient>((sp, client) =>
 {
     var options = sp.GetRequiredService<IOptions<VlmOptions>>().Value;
     client.BaseAddress = new Uri(options.BaseUrl);
-    client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+    // Timeout is owned by VlmClient itself (from Vlm:TimeoutSeconds) so manual
+    // composition roots get the same deadline as the host.
 });
 
 builder.Services.AddSingleton<PdfParsePipeline>();

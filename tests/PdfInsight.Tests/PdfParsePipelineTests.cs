@@ -7,6 +7,7 @@ using PdfInsight.Core.Pipeline;
 using PdfInsight.Core.Rendering;
 using PdfInsight.Core.Routing;
 using PdfInsight.Core.Scoring;
+using PdfInsight.Core.Security;
 using PdfInsight.Core.Vlm;
 using PdfInsight.Tests.Support;
 
@@ -27,6 +28,7 @@ public class PdfParsePipelineTests : IDisposable
             new PdfRenderer(new RenderingOptions()),
             new VlmClient(new HttpClient(), vlmOptions),
             new FileParseCache(_cacheDirectory),
+            new AllowAllFileAccessPolicy(),
             Options.Create(new ScoringOptions()),
             Options.Create(vlmOptions),
             Options.Create(new PipelineOptions()),
@@ -73,6 +75,24 @@ public class PdfParsePipelineTests : IDisposable
 
         Assert.Equal(first.PagesTotal, second.PagesTotal);
         Assert.Equal(first.Pages[0].Markdown, second.Pages[0].Markdown);
+    }
+
+    [Fact]
+    public async Task Corrupted_cache_entry_is_replaced_by_fresh_parse()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Corrupted cache handling test text");
+        _tempFiles.Add(path);
+
+        var pipeline = CreatePipeline();
+        var first = await pipeline.ParseAsync(path, "fast");
+
+        var cacheFile = Assert.Single(Directory.GetFiles(_cacheDirectory, "*.json"));
+        await File.WriteAllTextAsync(cacheFile, "{ this is not valid json");
+
+        var second = await pipeline.ParseAsync(path, "fast");
+
+        Assert.Equal(first.Pages[0].Markdown, second.Pages[0].Markdown);
+        Assert.Equal(first.PagesTotal, second.PagesTotal);
     }
 
     [Fact]

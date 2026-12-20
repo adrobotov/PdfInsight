@@ -99,6 +99,28 @@ public class PdfRendererTests : IDisposable
         Assert.InRange(height, 787, 797);
     }
 
+    [Fact]
+    public async Task Caller_cancellation_propagates_instead_of_timeout()
+    {
+        var poppler = FindPoppler();
+        if (poppler is null)
+        {
+            return;
+        }
+
+        var path = MinimalPdfBuilder.WriteToTempFile("Cancel test");
+        _tempFiles.Add(path);
+
+        var renderer = new PdfRenderer(new RenderingOptions { PopplerPath = poppler });
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        // A cancelled caller token must surface as OperationCanceledException, not be
+        // re-labelled as a render timeout.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => renderer.RenderPageAsync(path, 1, 792, 72, null, cts.Token));
+    }
+
     public void Dispose()
     {
         foreach (var file in _tempFiles)

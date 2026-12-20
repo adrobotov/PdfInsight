@@ -80,6 +80,7 @@ public sealed record ParseResult
     public required int PagesTotal { get; init; }
     public IReadOnlyList<ParsedPage> Pages { get; init; } = [];
     public required ParseSummary Summary { get; init; }
+    public DocumentInfo? DocumentInfo { get; init; }
 }
 
 public sealed record ParseSummary
@@ -87,4 +88,17 @@ public sealed record ParseSummary
     public int PagesOk { get; init; }
     public int PagesRepaired { get; init; }
     public int PagesFailed { get; init; }
+}
+
+/// <summary>Document-level metadata extracted from PDF metadata and page content.</summary>
+public sealed record DocumentInfo
+{
+    public string? Title { get; init; }
+    public string? Author { get; init; }
+    public string? Subject { get; init; }
+    public string? Keywords { get; init; }
+    public string? Creator { get; init; }
+    public string? Producer { get; init; }
+    public int PagesCount { get; init; }
+    public string? Language { get; init; }
 }
