@@ -128,6 +128,7 @@ public sealed class PdfParsePipeline(
             PagesTotal = pageCount,
             Pages = results,
             Summary = BuildSummary(results),
+            DocumentInfo = documentInfo,
         };
 
         var payload = System.Text.Json.JsonSerializer.Serialize(result);
