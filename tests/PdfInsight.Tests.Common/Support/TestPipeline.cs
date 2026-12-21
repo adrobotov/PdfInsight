@@ -28,6 +28,7 @@ public static class TestPipeline
             Dpi = 72,
         };
 
+        var effectivePipelineOptions = pipelineOptions ?? new PipelineOptions();
         return new PdfParsePipeline(
             new PdfTextExtractor(),
             new PageRouter(new RouterOptions()),
@@ -36,9 +37,10 @@ public static class TestPipeline
             new VlmClient(new HttpClient { BaseAddress = new Uri(baseUrl) }, vlmOptions),
             new FileParseCache(cacheDirectory),
             new AllowAllFileAccessPolicy(),
+            new VlmConcurrencyLimiter(effectivePipelineOptions.MaxParallelVlm),
             Options.Create(new ScoringOptions()),
             Options.Create(vlmOptions),
-            Options.Create(pipelineOptions ?? new PipelineOptions()),
+            Options.Create(effectivePipelineOptions),
             NullLogger<PdfParsePipeline>.Instance);
     }
 

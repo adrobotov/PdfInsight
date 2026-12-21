@@ -56,4 +56,34 @@ public class PageRangeParserTests
     {
         Assert.Empty(PageRangeParser.Parse("1-5", 0));
     }
+
+    [Fact]
+    public void Default_range_is_capped_at_1000_pages()
+    {
+        var result = PageRangeParser.Parse(null, 5000);
+
+        Assert.Equal(1000, result.Count);
+        Assert.Equal(1, result[0]);
+        Assert.Equal(1000, result[^1]);
+    }
+
+    [Fact]
+    public void Explicit_range_is_capped_at_1000_pages()
+    {
+        var result = PageRangeParser.Parse("1-5000", 5000);
+
+        Assert.Equal(1000, result.Count);
+        Assert.Equal(1, result[0]);
+        Assert.Equal(1000, result[^1]);
+    }
+
+    [Fact]
+    public void Multiple_ranges_stop_at_1000_pages()
+    {
+        var result = PageRangeParser.Parse("1-600,601-1200", 2000);
+
+        Assert.Equal(1000, result.Count);
+        Assert.Equal(1, result[0]);
+        Assert.Equal(1000, result[^1]);
+    }
 }

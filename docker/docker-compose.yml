@@ -5,8 +5,11 @@
 # Запуск:
 #   docker compose -f docker/docker-compose.yml up --build
 #
-# MCP-эндпоинт:  http://localhost:8080/mcp
-# Health VLM:     http://localhost:8081/health
+# MCP-эндпоинт:  http://localhost:5198/mcp
+# Health MCP:     http://localhost:5198/health
+#
+# Порт llama-cpp (8080) наружу НЕ публикуется: он доступен только внутри
+# compose-сети по имени сервиса. Наружу выставлен только MCP-эндпоинт.
 
 name: pdfinsight
 
@@ -27,8 +30,6 @@ services:
       # Локальная папка с моделью (D:\Models\Qwen3-VL-4B на Windows).
       # Путь можно переопределить переменной окружения MODELS_DIR.
       - ${MODELS_DIR:-./models}:/models:ro
-    ports:
-      - "8081:8080"
     # GPU (CUDA) доступен при наличии nvidia-container-toolkit.
     # На CPU можно убрать блок deploy и добавить -ngl 0 в command.
     deploy:
@@ -68,4 +69,15 @@ services:
       # В образе pdftoppm системный (из poppler-utils), а не Windows-путь из
       # appsettings.json — переопределяем, иначе растеризация падает в контейнере.
       PDFINSIGHT_Rendering__PopplerPath: pdftoppm
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped

@@ -55,4 +55,45 @@ public class PageRouterTests
 
         Assert.Equal(PageKind.Text, router.Classify(string.Empty, imageCount: 0));
     }
+
+    [Fact]
+    public void DetectScript_recognises_cyrillic()
+    {
+        var router = new PageRouter(new RouterOptions());
+
+        Assert.Equal("cyrillic", router.DetectScript("Привет мир, это текст на русском языке"));
+    }
+
+    [Fact]
+    public void DetectScript_recognises_latin()
+    {
+        var router = new PageRouter(new RouterOptions());
+
+        Assert.Equal("latin", router.DetectScript("Hello world, this is English text"));
+    }
+
+    [Fact]
+    public void DetectScript_recognises_cjk()
+    {
+        var router = new PageRouter(new RouterOptions());
+
+        Assert.Equal("cjk", router.DetectScript("你好世界，这是中文文本"));
+    }
+
+    [Fact]
+    public void DetectScript_returns_unknown_for_empty_text()
+    {
+        var router = new PageRouter(new RouterOptions());
+
+        Assert.Equal("unknown", router.DetectScript("   "));
+    }
+
+    [Fact]
+    public void DetectScript_ignores_digits_and_punctuation()
+    {
+        var router = new PageRouter(new RouterOptions());
+
+        // Digits and punctuation must not sway the dominant script.
+        Assert.Equal("cyrillic", router.DetectScript("Текст 123! @#$ — русский"));
+    }
 }

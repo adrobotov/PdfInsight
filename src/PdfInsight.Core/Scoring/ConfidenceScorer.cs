@@ -20,9 +20,13 @@ public sealed partial class ConfidenceScorer(ScoringOptions options)
         var text = block.Text;
         var digitRatio = ComputeDigitRatio(text);
 
+        // Tables legitimately contain digits (prices, counts) and short tokens (IDs,
+        // codes), so the digit-garbage and fragmentation heuristics do not apply to them.
+        var isTable = block.Type == BlockType.TableGuess;
+
         if (text.Length > 0)
         {
-            if (digitRatio > options.DigitRatioThreshold && !LooksLikeNumber(text))
+            if (!isTable && digitRatio > options.DigitRatioThreshold && !LooksLikeNumber(text))
             {
                 score -= 0.25;
                 flags.Add("digit_garbage");
@@ -35,7 +39,7 @@ public sealed partial class ConfidenceScorer(ScoringOptions options)
             }
 
             var wordCount = CountWords(text);
-            if (wordCount >= 3 && AverageWordLength(text, wordCount) < options.FragmentedWordLength)
+            if (!isTable && wordCount >= 3 && AverageWordLength(text, wordCount) < options.FragmentedWordLength)
             {
                 score -= 0.10;
                 flags.Add("fragmented");

@@ -40,19 +40,16 @@ public sealed class PdfParsePipeline(
     VlmClient vlm,
     IParseCache cache,
     IFileAccessPolicy fileAccessPolicy,
+    VlmConcurrencyLimiter vlmLimiter,
     IOptions<ScoringOptions> scoringOptions,
     IOptions<VlmOptions> vlmOptions,
     IOptions<PipelineOptions> pipelineOptions,
     ILogger<PdfParsePipeline> logger)
 {
-    private const string InstructionPage =
-        "Extract all text from this document page. Preserve the reading order. " +
-        "Render tables as Markdown tables, keeping every column. Do not invent or guess values.";
-
-    private const string InstructionRegion =
-        "This region of a page was extracted with low confidence. " +
-        "Re-read the region from the image and return the corrected text. " +
-        "Do not invent or guess values that are not visible.";
+    // Default VLM instructions live in VlmPrompts so they can be tuned and tested
+    // without touching the pipeline.
+    private const string InstructionPage = VlmPrompts.Page;
+    private const string InstructionRegion = VlmPrompts.Region;
 
     // Rendered region PNGs are handed back to the client, but they are disposable
     // temp files: prune anything older than this so the temp directory stays bounded.
@@ -77,7 +74,13 @@ public sealed class PdfParsePipeline(
         }
 
         var fileInfo = new FileInfo(path);
-        var cacheKey = new ParseCacheKey(fileInfo.FullName, fileInfo.LastWriteTimeUtc, fileInfo.Length, mode, pages);
+        var cacheKey = new ParseCacheKey(
+            fileInfo.FullName,
+            fileInfo.LastWriteTimeUtc,
+            fileInfo.Length,
+            mode,
+            pages,
+            BuildScoringVariant());
 
         var cached = await cache.TryReadAsync(cacheKey, cancellationToken);
         if (cached is not null)
@@ -108,6 +111,14 @@ public sealed class PdfParsePipeline(
             },
             cancellationToken);
 
+        // Detect the dominant writing system from the text layer and surface it as a
+        // language hint; it also steers the VLM prompt during hybrid repair below.
+        var script = router.DetectScript(string.Join(' ', extracted.Select(page => page.Text)));
+        if (script is not "unknown")
+        {
+            documentInfo = documentInfo with { Language = script };
+        }
+
         var results = new List<ParsedPage>(extracted.Count);
         foreach (var page in extracted)
         {
@@ -116,7 +127,7 @@ public sealed class PdfParsePipeline(
 
         if (mode == "hybrid" && vlmOptions.Value.Enabled)
         {
-            await RepairWithVlmAsync(path, results, cancellationToken);
+            await RepairWithVlmAsync(path, results, script, cancellationToken);
         }
 
         var sha1 = await ComputeSha1Async(path, cancellationToken);
@@ -175,7 +186,22 @@ public sealed class PdfParsePipeline(
             ? (crop is null ? InstructionPage : InstructionRegion)
             : instruction;
 
-        var markdown = await vlm.ExtractAsync(png, effectiveInstruction, cancellationToken);
+        // Respect Vlm:Enabled setting: when disabled, return a clear error instead of calling VLM.
+        if (!vlmOptions.Value.Enabled)
+        {
+            throw new InvalidOperationException("VLM is disabled (Vlm:Enabled=false). inspect_region requires VLM.");
+        }
+
+        await vlmLimiter.AcquireAsync(cancellationToken);
+        string markdown;
+        try
+        {
+            markdown = await vlm.ExtractAsync(png, effectiveInstruction, cancellationToken);
+        }
+        finally
+        {
+            vlmLimiter.Release();
+        }
 
         var imagePath = await SavePngAsync(png, cancellationToken);
         return new RegionInspection(
@@ -214,7 +240,7 @@ public sealed class PdfParsePipeline(
             fileInfo.Length,
             "diff",
             pages,
-            $"dpi:{effectiveDpi}|{instruction ?? string.Empty}");
+            $"dpi:{effectiveDpi}|{instruction ?? string.Empty}|{BuildScoringVariant()}");
 
         var cached = await cache.TryReadAsync(cacheKey, cancellationToken);
         if (cached is not null)
@@ -272,8 +298,10 @@ public sealed class PdfParsePipeline(
         }
 
         var heights = GetPageHeights(path, extracted.Select(page => page.Number).ToList(), cancellationToken);
-        var effectiveInstruction = string.IsNullOrWhiteSpace(instruction) ? InstructionPage : instruction;
-        using var throttle = new SemaphoreSlim(pipelineOptions.Value.MaxParallelVlm);
+        var script = router.DetectScript(string.Join(' ', extracted.Select(page => page.Text)));
+        var effectiveInstruction = VlmPrompts.WithScriptHint(
+            string.IsNullOrWhiteSpace(instruction) ? InstructionPage : instruction,
+            script);
         var comparisons = new ConcurrentDictionary<int, PageComparison>();
 
         await Parallel.ForEachAsync(
@@ -285,7 +313,7 @@ public sealed class PdfParsePipeline(
             },
             async (page, token) =>
             {
-                await throttle.WaitAsync(token);
+                await vlmLimiter.AcquireAsync(token);
                 try
                 {
                     comparisons[page.Number] = await ComparePage(path, page, heights, effectiveDpi, effectiveInstruction, token);
@@ -308,7 +336,7 @@ public sealed class PdfParsePipeline(
                 }
                 finally
                 {
-                    throttle.Release();
+                    vlmLimiter.Release();
                 }
             });
 
@@ -439,7 +467,7 @@ public sealed class PdfParsePipeline(
         return scored;
     }
 
-    private async Task RepairWithVlmAsync(string path, List<ParsedPage> pages, CancellationToken cancellationToken)
+    private async Task RepairWithVlmAsync(string path, List<ParsedPage> pages, string script, CancellationToken cancellationToken)
     {
         if (!await vlm.IsAvailableAsync(cancellationToken))
         {
@@ -460,7 +488,6 @@ public sealed class PdfParsePipeline(
         }
 
         var heights = GetPageHeights(path, pages.Select(page => page.Page).ToList(), cancellationToken);
-        using var globalLimiter = new VlmConcurrencyLimiter(pipelineOptions.Value.MaxParallelVlm);
         var repaired = new ConcurrentDictionary<int, ParsedPage>();
 
         await Parallel.ForEachAsync(
@@ -468,10 +495,10 @@ public sealed class PdfParsePipeline(
             new ParallelOptions { MaxDegreeOfParallelism = pipelineOptions.Value.MaxParallelVlm, CancellationToken = cancellationToken },
             async (page, token) =>
             {
-                await globalLimiter.AcquireAsync(token);
+                await vlmLimiter.AcquireAsync(token);
                 try
                 {
-                    repaired[page.Page] = await RepairPageAsync(path, page, heights, token);
+                    repaired[page.Page] = await RepairPageAsync(path, page, heights, script, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -483,7 +510,7 @@ public sealed class PdfParsePipeline(
                 }
                 finally
                 {
-                    globalLimiter.Release();
+                    vlmLimiter.Release();
                 }
             });
 
@@ -496,7 +523,7 @@ public sealed class PdfParsePipeline(
         }
     }
 
-    private async Task<ParsedPage> RepairPageAsync(string path, ParsedPage page, IReadOnlyDictionary<int, double> heights, CancellationToken cancellationToken)
+    private async Task<ParsedPage> RepairPageAsync(string path, ParsedPage page, IReadOnlyDictionary<int, double> heights, string script, CancellationToken cancellationToken)
     {
         if (!heights.TryGetValue(page.Page, out var pageHeight))
         {
@@ -506,7 +533,7 @@ public sealed class PdfParsePipeline(
         if (page.Kind == PageKind.Scanned && pipelineOptions.Value.SendScannedPagesToVlm)
         {
             var png = await renderer.RenderPageAsync(path, page.Page, pageHeight, cancellationToken: cancellationToken);
-            var markdown = await vlm.ExtractAsync(png, InstructionPage, cancellationToken);
+            var markdown = await vlm.ExtractAsync(png, VlmPrompts.WithScriptHint(InstructionPage, script), cancellationToken);
             logger.LogInformation("Page {Page} repaired via VLM.", page.Page);
             return page with { Markdown = markdown, Engine = "vlm", Confidence = 0.5 };
         }
@@ -517,7 +544,7 @@ public sealed class PdfParsePipeline(
         {
             var crop = new PdfRect(region.Bbox[0], region.Bbox[1], region.Bbox[2], region.Bbox[3]);
             var png = await renderer.RenderPageAsync(path, page.Page, pageHeight, crop: crop, cancellationToken: cancellationToken);
-            markdownParts.Add(await vlm.ExtractAsync(png, InstructionRegion, cancellationToken));
+            markdownParts.Add(await vlm.ExtractAsync(png, VlmPrompts.WithScriptHint(InstructionRegion, script), cancellationToken));
         }
 
         if (markdownParts.Count == 0)
@@ -531,6 +558,17 @@ public sealed class PdfParsePipeline(
             Markdown = string.IsNullOrWhiteSpace(page.Markdown) ? combined : page.Markdown + "\n\n" + combined,
             Engine = "vlm",
         };
+    }
+
+    /// <summary>
+    /// Builds a variant string encoding the scoring/DPI/VLM settings that affect parse output.
+    /// When any of these change, the cache key changes and stale entries are invalidated.
+    /// </summary>
+    private string BuildScoringVariant()
+    {
+        var scoring = scoringOptions.Value;
+        var vlm = vlmOptions.Value;
+        return $"scoring:{scoring.LowConfidenceThreshold:F2}|{scoring.DigitRatioThreshold:F2}|{scoring.SpecialCharRatioThreshold:F2}|{scoring.FragmentedWordLength:F2}|dpi:{renderer.Options.Dpi}|vlm:{vlm.Enabled}|prompt:{VlmPrompts.SchemaVersion}";
     }
 
     private double GetPageHeight(string path, int pageNumber, CancellationToken cancellationToken)

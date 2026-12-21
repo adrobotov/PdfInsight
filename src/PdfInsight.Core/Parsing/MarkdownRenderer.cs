@@ -11,6 +11,26 @@ public static class MarkdownRenderer
         var builder = new StringBuilder();
         foreach (var block in blocks)
         {
+            if (block.Type == BlockType.TableGuess)
+            {
+                // Table blocks are already rebuilt as Markdown tables by TableDetector;
+                // preserve their line breaks instead of collapsing whitespace.
+                var table = block.Text.Trim();
+                if (table.Length == 0)
+                {
+                    continue;
+                }
+
+                if (builder.Length > 0)
+                {
+                    builder.AppendLine();
+                    builder.AppendLine();
+                }
+
+                builder.Append(table);
+                continue;
+            }
+
             var text = Normalise(block.Text);
             if (text.Length == 0)
             {
@@ -26,11 +46,6 @@ public static class MarkdownRenderer
             if (block.Type == BlockType.Heading)
             {
                 builder.Append("## ").Append(text);
-            }
-            else if (block.Type == BlockType.TableGuess)
-            {
-                // Render table blocks as-is; they may contain structured data.
-                builder.Append(text);
             }
             else
             {

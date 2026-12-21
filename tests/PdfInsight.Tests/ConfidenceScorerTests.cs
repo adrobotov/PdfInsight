@@ -77,4 +77,24 @@ public class ConfidenceScorerTests
 
         Assert.InRange(scored.Confidence, 0.0, 1.0);
     }
+
+    [Fact]
+    public void Table_with_digits_is_not_flagged_as_garbage()
+    {
+        // Tables legitimately contain digits (prices, counts); the digit-garbage and
+        // fragmentation heuristics must not fire on TableGuess blocks.
+        var table = new PdfBlock
+        {
+            Index = 0,
+            Text = "| Item | Price | Qty |\n| --- | --- | --- |\n| Widget | 12.50 | 3 |",
+            Type = BlockType.TableGuess,
+            Bbox = new PdfRect(0, 0, 100, 12),
+        };
+
+        var scored = new ConfidenceScorer(Options).Score(table, Clean);
+
+        Assert.DoesNotContain("digit_garbage", scored.Flags);
+        Assert.DoesNotContain("fragmented", scored.Flags);
+        Assert.Equal(1.0, scored.Confidence);
+    }
 }

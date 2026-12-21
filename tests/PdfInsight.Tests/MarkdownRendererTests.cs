@@ -61,4 +61,29 @@ public class MarkdownRendererTests
 
         Assert.Equal("kept", markdown);
     }
+
+    [Fact]
+    public void Table_blocks_keep_their_markdown_line_breaks()
+    {
+        // TableDetector rebuilds table blocks as Markdown tables; the renderer must
+        // preserve their line breaks instead of collapsing whitespace into one line.
+        var table = "| Name | Age |\n| --- | --- |\n| Alice | 30 |";
+        var markdown = MarkdownRenderer.Render([Block(table, BlockType.TableGuess)]);
+
+        Assert.Equal(table, markdown);
+    }
+
+    [Fact]
+    public void Table_block_is_separated_from_neighbour_by_a_blank_line()
+    {
+        var markdown = MarkdownRenderer.Render(
+        [
+            Block("Intro text"),
+            Block("| A |\n| --- |\n| 1 |", BlockType.TableGuess),
+        ]);
+
+        Assert.Equal(
+            ["Intro text", "", "| A |", "| --- |", "| 1 |"],
+            markdown.Split("\n").Select(l => l.TrimEnd('\r')));
+    }
 }

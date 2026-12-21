@@ -43,7 +43,11 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
     "MaxParallelVlm": 2,
     "SendScannedPagesToVlm": true
   },
-  "Cache": { "Directory": null }
+  "Cache": { "Directory": null },
+  "FileAccess": {
+    "Enabled": true,
+    "AllowedDirectories": []
+  }
 }
 ```
 
@@ -102,6 +106,17 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 | Ключ | По умолчанию | Что делает |
 |---|---|---|
 | `Directory` | `null` | Папка кэша; `null` = `%LOCALAPPDATA%\PdfInsight\cache` |
+
+### FileAccess — политика доступа к файлам
+
+| Ключ | По умолчанию | Что делает |
+|---|---|---|
+| `Enabled` | `true` | Включить ограничение доступа к PDF-файлам. При `false` разрешены все пути (не рекомендуется для HTTP-транспорта) |
+| `AllowedDirectories` | `[]` | Список разрешённых директорий. Путь должен находиться внутри одной из них. Пустой список при `Enabled=true` запрещает доступ ко всем файлам |
+
+> **Важно для HTTP-транспорта:** политика доступа особенно критична для `McpWeb`,
+> где клиент может передать произвольный путь. Для stdio-транспорта (`McpServer`)
+> политика обычно не нужна, так как клиент доверяется локально.
 
 ## Переменные окружения
 

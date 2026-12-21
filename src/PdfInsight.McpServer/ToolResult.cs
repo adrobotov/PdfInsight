@@ -75,6 +75,7 @@ internal static class ToolResult
     {
         FileNotFoundException fileNotFound => $"File not found: {fileNotFound.FileName ?? "unknown path"}",
         DirectoryNotFoundException => ex.Message,
+        UnauthorizedAccessException accessDenied => $"Access denied: {accessDenied.Message}",
         ArgumentException argument => $"Invalid argument: {argument.Message}",
         VlmUnavailableException vlm => $"VLM unavailable: {vlm.Message}",
         TimeoutException timeout => $"Timeout: {timeout.Message}",

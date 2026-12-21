@@ -32,16 +32,29 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
 # Poppler (pdftoppm) нужен для растеризации страниц перед отправкой в VLM.
-# ставим без рекомендуемых пакетов, чистим кэш apt.
+# curl используется только для HEALTHCHECK ниже. Ставим без рекомендуемых
+# пакетов, чистим кэш apt.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils \
+    && apt-get install -y --no-install-recommends poppler-utils curl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/publish ./
+
+# Кэш парсинга: пользователь app не имеет домашней директории в образе, поэтому
+# явно указываем записываемую директорию — иначе FileParseCache молча деградирует.
+RUN mkdir -p /tmp/pdfinsight-cache && chown app:app /tmp/pdfinsight-cache
+ENV PDFINSIGHT_Cache__Directory=/tmp/pdfinsight-cache
 
 # Сервис слушает на 8080 (ASPNETCORE_URLS задаёт сам рантайм).
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 EXPOSE 8080
+
+# Работаем от непривилегированного пользователя: образ aspnet содержит
+# пользователя app (UID 1654). Это снижает последствия компрометации.
+USER app
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://localhost:8080/health || exit 1
 
 ENTRYPOINT ["dotnet", "PdfInsight.McpWeb.dll"]

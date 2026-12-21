@@ -129,6 +129,16 @@ public class FileParseCacheTests : IDisposable
         Assert.NotNull(plain.FileName);
     }
 
+    [Fact]
+    public void Schema_version_is_part_of_the_cache_file_name()
+    {
+        var key = Key();
+
+        // The schema version must appear in the file name so that bumping it
+        // invalidates all old entries automatically.
+        Assert.Contains(ParseCacheKey.SchemaVersion, key.FileName);
+    }
+
     public void Dispose()
     {
         try

@@ -13,33 +13,6 @@ public class PdfRendererTests : IDisposable
 {
     private readonly List<string> _tempFiles = [];
 
-    private static string? FindPoppler()
-    {
-        var fromEnv = Environment.GetEnvironmentVariable("PDFINSIGHT_TEST_POPPLER");
-        if (!string.IsNullOrEmpty(fromEnv) && File.Exists(fromEnv))
-        {
-            return fromEnv;
-        }
-
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-        {
-            try
-            {
-                var candidate = Path.Combine(dir.Trim(), "pdftoppm.exe");
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-            catch (ArgumentException)
-            {
-                // Malformed PATH entry; ignore.
-            }
-        }
-
-        return null;
-    }
-
     private static (int Width, int Height) ReadPngSize(byte[] png)
     {
         // PNG: 8-byte signature, IHDR chunk: length(4) + "IHDR"(4) + width(4) + height(4).
@@ -53,14 +26,11 @@ public class PdfRendererTests : IDisposable
         return (width, height);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Crop_renders_region_with_expected_size()
     {
-        var poppler = FindPoppler();
-        if (poppler is null)
-        {
-            return; // pdftoppm is not installed; nothing to verify.
-        }
+        // [PopplerFact] skips this test when pdftoppm is absent, so Find() is non-null here.
+        var poppler = PopplerLocator.Find()!;
 
         var path = MinimalPdfBuilder.WriteToTempFile("Crop test");
         _tempFiles.Add(path);
@@ -77,14 +47,11 @@ public class PdfRendererTests : IDisposable
         Assert.InRange(height, 45, 55);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Full_page_render_matches_page_size()
     {
-        var poppler = FindPoppler();
-        if (poppler is null)
-        {
-            return;
-        }
+        // [PopplerFact] skips this test when pdftoppm is absent, so Find() is non-null here.
+        var poppler = PopplerLocator.Find()!;
 
         var path = MinimalPdfBuilder.WriteToTempFile("Full page");
         _tempFiles.Add(path);
@@ -99,14 +66,11 @@ public class PdfRendererTests : IDisposable
         Assert.InRange(height, 787, 797);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Caller_cancellation_propagates_instead_of_timeout()
     {
-        var poppler = FindPoppler();
-        if (poppler is null)
-        {
-            return;
-        }
+        // [PopplerFact] skips this test when pdftoppm is absent, so Find() is non-null here.
+        var poppler = PopplerLocator.Find()!;
 
         var path = MinimalPdfBuilder.WriteToTempFile("Cancel test");
         _tempFiles.Add(path);

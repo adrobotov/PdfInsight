@@ -21,6 +21,7 @@ public class PdfParsePipelineTests : IDisposable
     private PdfParsePipeline CreatePipeline(bool vlmEnabled = false)
     {
         var vlmOptions = new VlmOptions { Enabled = vlmEnabled };
+        var pipelineOptions = new PipelineOptions();
         return new PdfParsePipeline(
             new PdfTextExtractor(),
             new PageRouter(new RouterOptions()),
@@ -29,9 +30,10 @@ public class PdfParsePipelineTests : IDisposable
             new VlmClient(new HttpClient(), vlmOptions),
             new FileParseCache(_cacheDirectory),
             new AllowAllFileAccessPolicy(),
+            new VlmConcurrencyLimiter(pipelineOptions.MaxParallelVlm),
             Options.Create(new ScoringOptions()),
             Options.Create(vlmOptions),
-            Options.Create(new PipelineOptions()),
+            Options.Create(pipelineOptions),
             NullLogger<PdfParsePipeline>.Instance);
     }
 

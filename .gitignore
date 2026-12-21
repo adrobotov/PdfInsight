@@ -20,6 +20,10 @@ TestResults/
 *.tmp
 *.temp
 
+## Python
+__pycache__/
+*.pyc
+
 ## Node (for npx MCP inspector)
 node_modules/
 
@@ -29,6 +33,7 @@ docker/models/
 
 ## Выходные артефакты (результаты извлечения книг через PdfInsight)
 output/
+высшая_математика_полная.md
 
 ## OS
 Thumbs.db

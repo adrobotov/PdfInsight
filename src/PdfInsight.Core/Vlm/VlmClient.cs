@@ -56,6 +56,7 @@ public sealed class VlmClient
             max_tokens = _options.MaxTokens,
             messages = new object[]
             {
+                new { role = "system", content = VlmPrompts.SystemRole },
                 new
                 {
                     role = "user",

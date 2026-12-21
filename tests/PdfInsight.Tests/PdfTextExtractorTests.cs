@@ -43,6 +43,26 @@ public class PdfTextExtractorTests : IDisposable
         Assert.Empty(pages);
     }
 
+    [Fact]
+    public void Extract_returns_document_info_with_page_count()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Metadata test");
+        _tempFiles.Add(path);
+
+        var (pageCount, _, info) = new PdfTextExtractor().Extract(path, [1]);
+
+        Assert.Equal(1, pageCount);
+        Assert.Equal(1, info.PagesCount);
+        // MinimalPdfBuilder does not set metadata; fields are null, not empty strings.
+        Assert.Null(info.Title);
+        Assert.Null(info.Author);
+        Assert.Null(info.Subject);
+        Assert.Null(info.Keywords);
+        Assert.Null(info.Creator);
+        Assert.Null(info.Producer);
+        Assert.Null(info.Language);
+    }
+
     public void Dispose()
     {
         foreach (var file in _tempFiles)

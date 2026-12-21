@@ -79,13 +79,75 @@ public class VlmClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Extract_sends_the_system_role_with_every_request()
+    {
+        _server.Reply = "ok";
+
+        await Client().ExtractAsync([1, 2, 3], "Extract the total");
+
+        Assert.Contains("\"role\":\"system\"", _server.LastBody);
+        // The system role text is JSON-escaped (apostrophes become \u0027), so match a
+        // fragment without special characters.
+        Assert.Contains("You are a precise OCR engine", _server.LastBody);
+    }
+
+    [Fact]
     public async Task Extract_retries_on_transient_error()
     {
-        // This test requires a way to make FakeLlamaServer return 503 on the first
-        // request and then 200 on the second. Since FakeLlamaServer currently only
-        // supports a fixed status, we will need to enhance it or use a more complex
-        // test setup. For now, we skip this test.
-        // TODO: enhance FakeLlamaServer to support status sequences for retry testing.
+        // First request returns 503 (transient), second returns 200.
+        // The client must retry and succeed on the second attempt.
+        _server.Reply = "recovered after retry";
+        _server.CompletionStatusSequence = new Queue<int>([503, 200]);
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions { BaseUrl = _server.BaseUrl, MaxAttempts = 3, RetryDelayMs = 0 });
+
+        var result = await client.ExtractAsync([1, 2, 3], "Read this");
+
+        Assert.Equal("recovered after retry", result);
+        Assert.Equal(2, _server.Completions);
+    }
+
+    [Fact]
+    public async Task Extract_gives_up_after_max_attempts()
+    {
+        // All requests return 503; the client must exhaust MaxAttempts and throw.
+        _server.CompletionStatusSequence = new Queue<int>([503, 503, 503]);
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions { BaseUrl = _server.BaseUrl, MaxAttempts = 3, RetryDelayMs = 0 });
+
+        await Assert.ThrowsAsync<VlmUnavailableException>(() => client.ExtractAsync([1], "x"));
+        Assert.Equal(3, _server.Completions);
+    }
+
+    [Fact]
+    public async Task Extract_does_not_retry_on_4xx()
+    {
+        // 4xx is a client error, not transient; the client must not retry.
+        _server.CompletionStatusSequence = new Queue<int>([400, 200]);
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions { BaseUrl = _server.BaseUrl, MaxAttempts = 3, RetryDelayMs = 0 });
+
+        await Assert.ThrowsAsync<VlmUnavailableException>(() => client.ExtractAsync([1], "x"));
+        Assert.Equal(1, _server.Completions);
+    }
+
+    [Fact]
+    public async Task Extract_enforces_max_response_body_size()
+    {
+        // The client must reject responses larger than MaxResponseBodyBytes.
+        _server.Reply = new string('x', 100);
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions { BaseUrl = _server.BaseUrl, MaxResponseBodyBytes = 10 });
+
+        await Assert.ThrowsAsync<VlmUnavailableException>(() => client.ExtractAsync([1], "x"));
     }
 
     [Fact]

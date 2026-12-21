@@ -1,3 +1,4 @@
+using PdfInsight.Core.Rendering;
 using PdfInsight.McpServer.Tools;
 using PdfInsight.Tests.Support;
 
@@ -48,7 +49,7 @@ public class McpToolTests : IAsyncLifetime
     }
 
     private PdfInsight.Core.Pipeline.PdfParsePipeline Pipeline() =>
-        TestPipeline.Create(_server.BaseUrl, _cacheDirectory, PopplerLocator.Find());
+        TestPipeline.Create(_server.BaseUrl, _cacheDirectory, PopplerLocator.Find(skipOnMissing: true));
 
     /// <summary>Extracts the JSON text payload of a successful tool result.</summary>
     private static string Text(ModelContextProtocol.Protocol.CallToolResult result) =>
@@ -92,15 +93,9 @@ public class McpToolTests : IAsyncLifetime
         Assert.Contains("Invalid argument", Text(result));
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Inspect_region_tool_returns_vlm_markdown_and_png_path()
     {
-        var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
-
         _server.Reply = "| Total | 500 |";
         var tool = new InspectRegionTool(Pipeline());
         var path = TempPdf("Invoice total 500 units with enough characters");
@@ -126,15 +121,9 @@ public class McpToolTests : IAsyncLifetime
         Assert.Contains("Invalid argument", Text(result));
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Diff_engines_tool_reports_agreement_for_identical_text()
     {
-        var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
-
         _server.Reply = "Quarterly report summary with enough characters";
         var tool = new DiffEnginesTool(Pipeline());
         var path = TempPdf("Quarterly report summary with enough characters");

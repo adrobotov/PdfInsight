@@ -10,6 +10,42 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # Собирает framework-dependent zip-артефакты stdio-сервера под Windows и Linux.
+  # Пользователям нужен .NET 10 runtime (или использовать Docker-образ для HTTP).
+  build-artifacts:
+    name: Build artifacts (${{ matrix.rid }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-x64, linux-x64]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish McpServer
+        run: dotnet publish src/PdfInsight.McpServer/PdfInsight.McpServer.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o publish/${{ matrix.rid }}
+
+      - name: Create zip
+        run: |
+          cd publish/${{ matrix.rid }}
+          zip -r ../../pdfinsight-mcpserver-${{ matrix.rid }}.zip .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfinsight-mcpserver-${{ matrix.rid }}
+          path: pdfinsight-mcpserver-${{ matrix.rid }}.zip
+          if-no-files-found: error
+
   build-and-push:
     name: Build and push Docker image
     runs-on: ubuntu-latest
@@ -53,12 +89,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Create release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  release:
+    name: Publish GitHub release
+    runs-on: ubuntu-latest
+    needs: [build-artifacts, build-and-push]
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
         with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ github.ref }}
+          path: artifacts
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
           draft: false
           prerelease: false
+          files: artifacts/**/*.zip
+          generate_release_notes: true

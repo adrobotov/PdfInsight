@@ -62,7 +62,12 @@ public sealed class DirectoryRestrictionFileAccessPolicy : IFileAccessPolicy
             var allowedPath = Path.GetFullPath(allowedDir);
             
             // Check if the file path starts with one of the allowed directories.
-            if (fullPath.StartsWith(allowedPath, StringComparison.OrdinalIgnoreCase))
+            // Must compare with trailing separator to prevent prefix bypass (e.g., /allowed vs /allowed-evil).
+            var separator = Path.DirectorySeparatorChar;
+            var allowedWithSeparator = allowedPath.EndsWith(separator) ? allowedPath : allowedPath + separator;
+            
+            if (fullPath.StartsWith(allowedWithSeparator, StringComparison.OrdinalIgnoreCase) ||
+                fullPath.Equals(allowedPath, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }

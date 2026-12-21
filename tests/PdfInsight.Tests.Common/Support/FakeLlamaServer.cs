@@ -36,6 +36,12 @@ public sealed class FakeLlamaServer : IAsyncDisposable
     /// <summary>When set, <c>/v1/chat/completions</c> answers with this HTTP status instead of 200.</summary>
     public int? CompletionStatus { get; set; }
 
+    /// <summary>
+    /// When non-null, each chat-completion request consumes the next status from this queue.
+    /// Once exhausted, the server falls back to <see cref="CompletionStatus"/> or 200.
+    /// </summary>
+    public Queue<int>? CompletionStatusSequence { get; set; }
+
     /// <summary>When positive, every response is delayed by this long before being sent.</summary>
     public TimeSpan ResponseDelay { get; set; } = TimeSpan.Zero;
 
@@ -103,9 +109,14 @@ public sealed class FakeLlamaServer : IAsyncDisposable
                 LastBody = await reader.ReadToEndAsync();
                 Completions++;
 
-                if (CompletionStatus is int status)
+                // Determine the response status: sequence first, then fixed status, then 200.
+                int? status = CompletionStatusSequence is { Count: > 0 } sequence
+                    ? sequence.Dequeue()
+                    : CompletionStatus;
+
+                if (status is int statusCode && statusCode != 200)
                 {
-                    response.StatusCode = status;
+                    response.StatusCode = statusCode;
                     await WriteAsync(response, "{\"error\":\"injected\"}");
                     return;
                 }

@@ -65,6 +65,10 @@ public static class ServiceCollectionExtensions
             // Timeout is owned by VlmClient itself (from Vlm:TimeoutSeconds).
         });
 
+        // Register a global VLM concurrency limiter shared across all pipeline operations.
+        services.AddSingleton(sp =>
+            new VlmConcurrencyLimiter(sp.GetRequiredService<IOptions<PipelineOptions>>().Value.MaxParallelVlm));
+
         // Register the main pipeline.
         services.AddSingleton<PdfParsePipeline>();
 

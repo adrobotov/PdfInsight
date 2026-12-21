@@ -22,7 +22,13 @@ public sealed class CacheOptions
 /// </summary>
 public sealed record ParseCacheKey(string Path, DateTimeOffset Mtime, long Size, string Mode, string? Pages, string? Variant = null)
 {
-    public string FileName => $"{PathHash}-{Mode}-{PagesHash}{VariantPart}-{Size}-{Mtime.ToUnixTimeSeconds()}.json";
+    /// <summary>
+    /// Version of the parse schema. Bump this whenever the parse output changes in a way
+    /// that makes old cached entries stale (new fields, changed scoring, fixed bugs).
+    /// </summary>
+    public const string SchemaVersion = "v2";
+
+    public string FileName => $"{SchemaVersion}-{PathHash}-{Mode}-{PagesHash}{VariantPart}-{Size}-{Mtime.ToUnixTimeSeconds()}.json";
 
     public string PathHash => Convert.ToHexString(SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(Path)))
         .ToLowerInvariant()[..16];

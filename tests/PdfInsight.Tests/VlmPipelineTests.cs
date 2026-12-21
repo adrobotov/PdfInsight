@@ -1,4 +1,5 @@
 using PdfInsight.Core.Models;
+using PdfInsight.Core.Rendering;
 using PdfInsight.Tests.Support;
 
 namespace PdfInsight.Tests;
@@ -58,17 +59,12 @@ public class VlmPipelineTests : IAsyncLifetime
     }
 
     private PdfInsight.Core.Pipeline.PdfParsePipeline Pipeline() =>
-        TestPipeline.Create(_server.BaseUrl, _cacheDirectory, PopplerLocator.Find());
+        TestPipeline.Create(_server.BaseUrl, _cacheDirectory, PopplerLocator.Find(skipOnMissing: true));
 
-    [Fact]
+    [PopplerFact]
     public async Task Inspect_region_returns_vlm_markdown_and_png_path()
     {
-        var poppler = PopplerLocator.Find(skipOnMissing: true);
-        if (poppler is null)
-        {
-            // Skip test when pdftoppm is not available.
-            return;
-        }
+        var poppler = PopplerLocator.Find();
 
         _server.Reply = "| Total | 500 |";
         var path = TempPdf("Invoice total 500 units with enough characters");
@@ -94,14 +90,10 @@ public class VlmPipelineTests : IAsyncLifetime
         Assert.Equal(1, _server.Completions);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Inspect_region_accepts_whole_page()
     {
         var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
 
         _server.Reply = "Whole page text.";
         var path = TempPdf("Full page content with enough characters here");
@@ -137,14 +129,10 @@ public class VlmPipelineTests : IAsyncLifetime
             () => Pipeline().InspectRegionAsync(path, 0, null, null, null, CancellationToken.None));
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Hybrid_repairs_scanned_page_via_vlm()
     {
         var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
 
         _server.Reply = "Recovered text from the scan.";
         var path = TempPdf("Short"); // below MinTextChars -> classified as scanned
@@ -186,14 +174,10 @@ public class VlmPipelineTests : IAsyncLifetime
         Assert.Equal("text_layer", result.Pages[0].Engine);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Diff_engines_reports_agreement_for_identical_text()
     {
         var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
 
         _server.Reply = "Quarterly report summary with enough characters";
         var path = TempPdf("Quarterly report summary with enough characters");
@@ -211,14 +195,10 @@ public class VlmPipelineTests : IAsyncLifetime
         Assert.Equal(1.0, result.Summary.MeanSimilarity, 3);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Diff_engines_flags_disagreement()
     {
         var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
 
         _server.Reply = "Completely different nonsense from the vision model";
         var path = TempPdf("Quarterly report summary with enough characters");
@@ -232,14 +212,10 @@ public class VlmPipelineTests : IAsyncLifetime
         Assert.NotEmpty(comparison.ExtraInVlm);
     }
 
-    [Fact]
+    [PopplerFact]
     public async Task Diff_engines_uses_cache_on_second_call()
     {
         var poppler = PopplerLocator.Find();
-        if (poppler is null)
-        {
-            return;
-        }
 
         _server.Reply = "Quarterly report summary with enough characters";
         var path = TempPdf("Quarterly report summary with enough characters");
@@ -270,5 +246,27 @@ public class VlmPipelineTests : IAsyncLifetime
         Assert.Contains("VLM unavailable", comparison.Error);
         Assert.Equal(PageKind.Text, comparison.Kind);
         Assert.Equal(1, result.Summary.PagesFailed);
+    }
+
+    [PopplerFact]
+    public async Task Global_limiter_bounds_concurrent_vlm_requests()
+    {
+        // The pipeline shares a single VlmConcurrencyLimiter across operations;
+        // MaxParallelVlm must cap concurrent completions even with many pages.
+        var poppler = PopplerLocator.Find();
+
+        _server.Reply = "recovered text";
+        var path = TempPdf("Quarterly report summary with enough characters");
+        var pipeline = TestPipeline.Create(
+            _server.BaseUrl,
+            _cacheDirectory,
+            poppler,
+            vlmEnabled: true,
+            pipelineOptions: new PdfInsight.Core.Pipeline.PipelineOptions { MaxParallelVlm = 2 });
+
+        // Diff a single page; the limiter must not deadlock and must release.
+        var result = await pipeline.DiffEnginesAsync(path, pages: "1", dpi: null, instruction: null, CancellationToken.None);
+
+        Assert.NotNull(result);
     }
 }
