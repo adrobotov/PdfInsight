@@ -95,6 +95,23 @@ dotnet run --project src/PdfInsight.McpWeb -c Debug
 Логи HTTP-хоста идут в обычный stdout (в отличие от stdio-сервера, где stdout
 занят под JSON-RPC).
 
+> **Транспорт stateful.** `McpWeb` работает в stateful streamable-HTTP режиме:
+> сервер выдаёт `Mcp-Session-Id` на `initialize`, а клиент несёт его в последующих
+> запросах. Клиенты (Claude Code, Cursor, MCP Inspector) делают это автоматически.
+>
+> **Доступ к файлам (важно).** По умолчанию `FileAccess:Enabled=true` и пустой
+> `AllowedDirectories` — это запрет чтения **всех** файлов (fail-safe). Для
+> локального HTTP-варианта задайте разрешённую папку, иначе инструменты вернут
+> `Access denied`:
+>
+> ```powershell
+> $env:PDFINSIGHT_FileAccess__AllowedDirectories__0 = "D:\Projects\AI\MCPserver01"
+> ```
+>
+> **Безопасность (опционально).** Bearer-токен на `/mcp`, CORS и HTTPS-редирект
+> включаются секцией `Security` (`PDFINSIGHT_Security__*`); по умолчанию всё
+> выключено. Подробно — в [configuration.md](configuration.md).
+
 ## 3. Настройка путей
 
 Скопируйте и поправьте `appsettings.json` нужного проекта, либо задайте
@@ -129,6 +146,6 @@ $env:PDFINSIGHT_Rendering__PopplerPath = "C:/msys64/ucrt64/bin/pdftoppm.exe"  # 
 $env:DOTNET_CLI_UI_LANGUAGE = "en"; dotnet test PdfInsight.slnx
 ```
 
-94 теста. Тесты VLM-пути используют `FakeLlamaServer` (встроенный тест-дабл),
+167 тестов (149 ядро + 7 stdio + 11 web). Тесты VLM-пути используют `FakeLlamaServer` (встроенный тест-дабл),
 поэтому реальная модель для них не нужна. Тесты, требующие `pdftoppm`,
 автоматически пропускаются, если Poppler не найден в `PATH`.

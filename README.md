@@ -1,5 +1,7 @@
 # PdfInsight
 
+ [![M8ven Score]( https://m8ven.ai/badge/mcp/adrobotov/pdfinsight)](https://m8ven.ai/mcp/adrobotov/pdfinsight?s=readme )
+
 MCP-сервер, который разбирает PDF и **сам сообщает, чему из своего текста не доверяет**.
 Обычная обёртка над парсером отдаёт текст как факт; PdfInsight отдаёт текст вместе с
 картой уверенности по блокам, чтобы агент точечно перепроверил проблемные места,
@@ -27,12 +29,12 @@ MCP-сервер, который разбирает PDF и **сам сообща
 | `src/PdfInsight.Core` | библиотека | Ядро: парсинг (PdfPig), растеризация (poppler), скоринг блоков, сравнение текста, клиент к llama-server |
 | `src/PdfInsight.McpServer` | exe (net10.0) | MCP-сервер по **stdio** (JSON-RPC) |
 | `src/PdfInsight.McpWeb` | web (net10.0) | Тот же набор инструментов по **HTTP** (streamable MCP) — удалённый доступ |
-| `tests/PdfInsight.Tests` | xunit | Тесты ядра (82) |
+| `tests/PdfInsight.Tests` | xunit | Тесты ядра (149) |
 | `tests/PdfInsight.Tests.Common` | библиотека | Общие хелперы тестов (fake llama-server, генератор PDF, конструктор пайплайна) |
 | `tests/PdfInsight.McpServer.Tests` | xunit | Тесты инструментов stdio-сервера (7) |
-| `tests/PdfInsight.McpWeb.Tests` | xunit | Тесты HTTP-хоста: DI и эндпоинт `/mcp` (5) |
+| `tests/PdfInsight.McpWeb.Tests` | xunit | Тесты HTTP-хоста: DI, эндпоинт `/mcp`, безопасность и `parse_pdf` (11) |
 
-Всего **94 теста**. Сборка решения — `PdfInsight.slnx`.
+Всего **167 тестов**. Сборка решения — `PdfInsight.slnx`.
 
 ## Быстрый старт
 
@@ -103,7 +105,7 @@ claude mcp add pdfinsight -- dotnet run --project D:/Projects/AI/MCPserver01/src
 | Запуск | `dotnet run --project .../McpServer` | `dotnet run --project .../McpWeb` |
 | Порт | — (stdio) | `5198` (настраивается) |
 | Доступ | локальный, один клиент | по сети, несколько клиентов |
-| Сессия | постоянная (stateful) | stateless — каждый запрос самодостаточен |
+| Сессия | постоянная (один клиент) | stateful streamable HTTP — сервер выдаёт `Mcp-Session-Id` |
 
 Конфигурация общая: тот же `appsettings.json` и те же переменные окружения
 с префиксом `PDFINSIGHT_`, что и у stdio-сервера.
@@ -129,6 +131,31 @@ claude mcp add --transport http pdfinsight http://localhost:5198/mcp
 > HTTP-обёртка полезна, когда сервер нужен нескольким клиентам или с других машин.
 > Для одного локального клиента проще stdio-вариант — без сетевого стека и портов.
 
+### Безопасность и доступ к файлам (McpWeb)
+
+Веб-версия слушает по HTTP и может быть доступна сети, поэтому у неё есть три
+opt-in настройки безопасности (секция `Security` в `appsettings.json` или
+`PDFINSIGHT_Security__*` в окружении; по умолчанию всё выключено):
+
+| Ключ | По умолчанию | Что делает |
+|---|---|---|
+| `Security:ApiKey` | `null` | Bearer-токен на `/mcp`. Пусто = аутентификация выключена. Задайте длинный случайный секрет для сетевого запуска; клиент шлёт `Authorization: Bearer <токен>` |
+| `Security:AllowedCorsOrigins` | `[]` | Список Origin для браузерных MCP-клиентов (CORS). Пусто = CORS выключен (нативным клиентам он не нужен) |
+| `Security:RequireHttps` | `false` | HTTPS-редирект (307). Включайте только когда TLS терминается (за прокси или с HTTPS-эндпоинтом) |
+
+Эндпоинт `/health` не перекрывается bearer-токеном — его опрашивают healthcheck
+и балансировщики. Bearer-проверка идёт до MCP-обработчика, сравнение токена —
+constant-time (`CryptographicOperations.FixedTimeEquals`).
+
+> **Доступ к файлам (важно).** По умолчанию `FileAccess:Enabled=true` и пустой
+> `AllowedDirectories`, что означает запрет чтения **всех** файлов (fail-safe).
+> Для веб-версии обязательно задайте разрешённые директории
+> (`PDFINSIGHT_FileAccess__AllowedDirectories__0=...` или в `appsettings.json`),
+> иначе `parse_pdf`/`inspect_region`/`diff_engines` вернут `Access denied`.
+> В `docker-compose.yml` это уже настроено: папка `docker/pdfs` монтируется в
+> контейнер как `/data/pdfs` (read-only) и становится единственной разрешённой
+> директорией; путь на хосте задаётся через `PDFINSIGHT_PDF_DIR`.
+
 ### Замечание по сборке (NETSDK1152)
 
 `PdfInsight.McpWeb` ссылается на `PdfInsight.McpServer`, у которого свой
@@ -147,7 +174,7 @@ claude mcp add --transport http pdfinsight http://localhost:5198/mcp
 
 | Сервис | Образ | Порт на хосте | Назначение |
 |---|---|---|---|
-| `llama-cpp` | `ghcr.io/ggml-org/llama.cpp:server` | `8081` | Qwen3-VL-4B: разбор сканов и низкоеуверенных блоков |
+| `llama-cpp` | `ghcr.io/ggml-org/llama.cpp:server` | не публикуется (внутренний `8080`) | Qwen3-VL-4B: разбор сканов и низкоеуверенных блоков |
 | `mcp-web` | собирается из `docker/Dockerfile.web` | `5198` | MCP по HTTP на `/mcp` |
 
 Модель (~2.3 ГБ + 432 МБ mmproj) **не зашивается в образ** — монтируется томом
@@ -168,6 +195,11 @@ claude mcp add --transport http pdfinsight http://localhost:5198/mcp
 2. Для GPU (RTX 5060 Ti) нужен установленный `nvidia-container-toolkit`.
    На CPU уберите блок `deploy.resources` в `docker-compose.yml` и поставьте
    `-ngl 0` в команде `llama-cpp`.
+3. **Папка с PDF.** В `docker-compose.yml` разрешена только примонтированная
+   директория: `docker/pdfs` на хосте (путь задаётся через `PDFINSIGHT_PDF_DIR`)
+   монтируется в контейнер как `/data/pdfs` (read-only). Кладите разбираемые PDF
+   туда и передавайте инструмента путь `/data/pdfs/<файл>.pdf` — иначе политика
+   `FileAccess` вернёт `Access denied`.
 
 ### Запуск
 
@@ -175,7 +207,7 @@ claude mcp add --transport http pdfinsight http://localhost:5198/mcp
 docker compose -f docker/docker-compose.yml up --build
 ```
 
-Готово, когда `llama-cpp` проходит healthcheck (`curl http://localhost:8081/health`)
+Готово, когда `llama-cpp` проходит healthcheck (`docker compose -f docker/docker-compose.yml ps`, колонка health)
 и `mcp-web` стартанул. MCP-эндпоинт: `http://localhost:5198/mcp`.
 
 ### Подключение клиента
@@ -354,7 +386,7 @@ dotnet run --project src/PdfInsight.McpServer 2>&1 | Select-String -Pattern "war
 ## Тесты и сборка
 
 ```powershell
-dotnet test PdfInsight.slnx                # 94 теста в трёх проектах
+dotnet test PdfInsight.slnx                # 167 тестов в трёх проектах
 dotnet build PdfInsight.slnx -c Release    # 0 предупреждений
 ```
 

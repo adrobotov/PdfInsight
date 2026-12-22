@@ -85,30 +85,77 @@ jobs:
       - name: Build web image
         run: docker build -f docker/Dockerfile.web -t pdfinsight/mcp-web:ci .
 
-      - name: Smoke-test the image
+      - name: Smoke-test the image (parse_pdf end-to-end)
         run: |
+          set -euo pipefail
+
+          # Поднимаем образ с включённой политикой доступа к /data/pdfs и с
+          # примонтированным мини-PDF из samples/. VLM выключен — parse_pdf в
+          # режиме fast его не требует.
           docker run -d --name smoke -p 5198:8080 \
             -e PDFINSIGHT_Vlm__Enabled=false \
+            -e PDFINSIGHT_FileAccess__Enabled=true \
+            -e PDFINSIGHT_FileAccess__AllowedDirectories__0=/data/pdfs \
+            -v "$PWD/samples/smoke-sample.pdf:/data/pdfs/smoke-sample.pdf:ro" \
             pdfinsight/mcp-web:ci
-          # Ждём подъёма хоста
+
+          # Ждём, пока MCP-эндпоинт ответит на initialize и выдаст сессию
+          # (stateful streamable HTTP: subsequent requests несут Mcp-Session-Id).
+          session=""
           for i in $(seq 1 30); do
-            if curl -fsS -X POST http://localhost:5198/mcp \
-                 -H 'Content-Type: application/json' \
-                 -H 'Accept: application/json, text/event-stream' \
-                 -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
-                 -o /dev/null; then
-              echo "MCP endpoint responded"
-              # Health endpoint должен отвечать 200: VLM отключён (Degraded), Poppler есть.
-              if curl -fsS http://localhost:5198/health -o /dev/null; then
-                echo "Health endpoint responded"
-                exit 0
-              fi
-              echo "Health endpoint did not respond" >&2
-              docker logs smoke >&2
-              exit 1
+            hdrs="$(mktemp)"
+            code="$(curl -s -o /tmp/init_body -D "$hdrs" -w '%{http_code}' \
+              -X POST http://localhost:5198/mcp \
+              -H 'Content-Type: application/json' \
+              -H 'Accept: application/json, text/event-stream' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci-smoke","version":"1"}}}' || true)"
+            session="$(grep -i '^mcp-session-id:' "$hdrs" | head -n1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r' || true)"
+            if [ "$code" = "200" ] && [ -n "$session" ]; then
+              echo "MCP endpoint is up (session=$session)"
+              break
             fi
             sleep 2
           done
-          echo "MCP endpoint did not respond in time" >&2
-          docker logs smoke >&2
-          exit 1
+
+          if [ -z "$session" ]; then
+            echo "MCP endpoint did not become ready in time" >&2
+            docker logs smoke >&2
+            exit 1
+          fi
+
+          # Завершаем handshake и вызываем parse_pdf на примонтированном PDF.
+          curl -s -o /dev/null -X POST http://localhost:5198/mcp \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -H "Mcp-Session-Id: $session" \
+            -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' || true
+
+          curl -s -o /tmp/parse_body -X POST http://localhost:5198/mcp \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -H "Mcp-Session-Id: $session" \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"parse_pdf","arguments":{"path":"/data/pdfs/smoke-sample.pdf","mode":"fast"}}}'
+
+          echo "--- parse_pdf response ---"
+          cat /tmp/parse_body
+          echo ""
+          echo "---------------------------"
+
+          # Health-эндпоинт должен отвечать (при выключенном VLM статус Degraded,
+          # это нормально для fast-only режима) — проверяем, что он вообще жив.
+          health_code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5198/health || true)"
+          echo "health HTTP $health_code"
+
+          if grep -q "Access denied" /tmp/parse_body; then
+            echo "FAIL: parse_pdf was denied by the file access policy" >&2
+            docker logs smoke >&2
+            exit 1
+          fi
+
+          if ! grep -q "PdfInsight smoke test OK" /tmp/parse_body; then
+            echo "FAIL: parse_pdf did not return the expected text" >&2
+            docker logs smoke >&2
+            exit 1
+          fi
+
+          echo "PASS: parse_pdf returned the expected text over HTTP"

@@ -10,9 +10,9 @@ namespace PdfInsight.McpWeb.Tests;
 
 /// <summary>
 /// Boots the real MCP web host in-memory and drives its <c>/mcp</c> endpoint over
-/// the MCP JSON-RPC protocol. Stateless HTTP transport means each POST is a
-/// self-contained request; <c>initialize</c> then <c>tools/list</c> must succeed
-/// and surface the three tools the server advertises.
+/// the MCP JSON-RPC protocol. The server runs in stateful streamable-HTTP mode:
+/// <c>initialize</c> returns an <c>Mcp-Session-Id</c> that subsequent requests must
+/// carry. Tests assert the handshake, the tool list and a routed tool call.
 /// </summary>
 public class McpEndpointTests : IClassFixture<WebApplicationFactory<Program>>
 {
@@ -26,7 +26,7 @@ public class McpEndpointTests : IClassFixture<WebApplicationFactory<Program>>
             builder.UseSetting("Vlm:BaseUrl", "http://127.0.0.1:1"));
     }
 
-    private static HttpRequestMessage MessageRequest(string method, object? @params)
+    private static HttpRequestMessage MessageRequest(string method, object? @params, string? sessionId = null)
     {
         // Build the JSON-RPC envelope by hand to keep full control over the shape.
         var body = new JsonObject
@@ -44,14 +44,18 @@ public class McpEndpointTests : IClassFixture<WebApplicationFactory<Program>>
         request.Content = new StringContent(body.ToString(), Encoding.UTF8, "application/json");
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
+        if (sessionId is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Mcp-Session-Id", sessionId);
+        }
         return request;
     }
 
-    [Fact]
-    public async Task Mcp_endpoint_completes_initialize_handshake()
+    /// <summary>
+    /// Performs the initialize handshake and returns the session id issued by the server.
+    /// </summary>
+    private static async Task<string> InitializeAsync(HttpClient client)
     {
-        var client = _factory.CreateClient();
-
         using var request = MessageRequest("initialize", new
         {
             protocolVersion = "2025-06-18",
@@ -60,26 +64,38 @@ public class McpEndpointTests : IClassFixture<WebApplicationFactory<Program>>
         });
 
         using var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
 
-        // The stateless MCP handler answers the initialize request successfully.
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(
+            response.Headers.TryGetValues("Mcp-Session-Id", out var values),
+            "Server must issue an Mcp-Session-Id in stateful mode.");
+        var sessionId = values!.Single();
+
+        // Complete the handshake with the initialized notification.
+        using var notify = MessageRequest("notifications/initialized", null, sessionId);
+        using var notifyResponse = await client.SendAsync(notify);
+        notifyResponse.EnsureSuccessStatusCode();
+
+        return sessionId;
+    }
+
+    [Fact]
+    public async Task Mcp_endpoint_completes_initialize_handshake()
+    {
+        var client = _factory.CreateClient();
+
+        var sessionId = await InitializeAsync(client);
+
+        Assert.False(string.IsNullOrWhiteSpace(sessionId));
     }
 
     [Fact]
     public async Task Mcp_endpoint_lists_the_three_tools()
     {
         var client = _factory.CreateClient();
+        var sessionId = await InitializeAsync(client);
 
-        using var initRequest = MessageRequest("initialize", new
-        {
-            protocolVersion = "2025-06-18",
-            capabilities = new { },
-            clientInfo = new { name = "test-client", version = "1.0" },
-        });
-        using var initResponse = await client.SendAsync(initRequest);
-        initResponse.EnsureSuccessStatusCode();
-
-        using var listRequest = MessageRequest("tools/list", new { });
+        using var listRequest = MessageRequest("tools/list", new { }, sessionId);
         using var listResponse = await client.SendAsync(listRequest);
 
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
@@ -97,6 +113,7 @@ public class McpEndpointTests : IClassFixture<WebApplicationFactory<Program>>
     public async Task Tool_call_returns_a_json_payload(string toolName)
     {
         var client = _factory.CreateClient();
+        var sessionId = await InitializeAsync(client);
 
         // Some tools require pdftoppm / a VLM; the point is that the host routes the
         // call to the tool layer and answers with JSON-RPC, not a 500 page.
@@ -104,7 +121,7 @@ public class McpEndpointTests : IClassFixture<WebApplicationFactory<Program>>
             ? new { path = Path.Combine(Path.GetTempPath(), "missing-doc.pdf"), mode = "fast" }
             : (object)new { };
 
-        using var request = MessageRequest("tools/call", new { name = toolName, arguments });
+        using var request = MessageRequest("tools/call", new { name = toolName, arguments }, sessionId);
         using var response = await client.SendAsync(request);
 
         // Routed to the tool: we expect a well-formed MCP response (possibly an

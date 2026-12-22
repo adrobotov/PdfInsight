@@ -9,6 +9,7 @@ using ModelContextProtocol.Server;
 using PdfInsight.Core.Vlm;
 using PdfInsight.McpServer.Health;
 using PdfInsight.McpServer.Hosting;
+using PdfInsight.McpWeb.Security;
 
 // PdfInsight.McpWeb — транспортная обёртка над PdfInsight.McpServer.
 //
@@ -28,6 +29,13 @@ configuration.AddJsonFile(
     optional: true,
     reloadOnChange: false);
 configuration.AddEnvironmentVariables("PDFINSIGHT_");
+
+// 1a. Транспортная безопасность (bearer-токен, CORS, HTTPS-редирект). Всё opt-in:
+//     по умолчанию выключено, поэтому локальный запуск и тесты не меняются.
+//     Секция "Security" в appsettings.json / PDFINSIGHT_Security__* в окружении.
+var securityOptions = new WebSecurityOptions();
+configuration.GetSection("Security").Bind(securityOptions);
+builder.Services.AddPdfInsightWebSecurity(securityOptions);
 
 // 2. Сервисы using shared extension (eliminates duplication with stdio server).
 builder.Services.AddPdfInsightCore(configuration);
@@ -59,9 +67,14 @@ builder.Services.Configure<HostOptions>(options =>
 
 // 3. MCP-сервер поверх HTTP. Инструменты берутся из той же assembly,
 //    что и у stdio-сервера (PdfInsight.McpServer), — отдельной копии нет.
+//
+//    Режим stateful (streamable HTTP): сервер выдаёт Mcp-Session-Id на initialize и
+//    требует его на последующих запросах, что включает server->client уведомления
+//    (logging/progress). Для горизонтального масштабирования за балансировщиком
+//    нужна session affinity (sticky sessions) либо общий сторн сессий.
 builder.Services
     .AddMcpServer()
-    .WithHttpTransport(options => options.Stateless = true)
+    .WithHttpTransport(options => options.Stateless = false)
     .WithToolsFromAssembly(typeof(PdfInsight.McpServer.Tools.ParsePdfTool).Assembly);
 
 // 4. Health checks with real diagnostics: VLM reachability and Poppler availability.
@@ -79,10 +92,14 @@ builder.Logging.AddJsonConsole(options =>
 
 var app = builder.Build();
 
-// 5. Эндпоинт MCP по пути /mcp.
+// 5. Транспортная безопасность: HTTPS-редирект → CORS → bearer-токен на /mcp.
+//    Эндпоинт /health остаётся открытым для healthcheck/балансировщика.
+app.UsePdfInsightWebSecurity();
+
+// 6. Эндпоинт MCP по пути /mcp.
 app.MapMcp("/mcp");
 
-// 6. Health endpoint for monitoring and load balancers.
+// 7. Health endpoint for monitoring and load balancers.
 app.MapHealthChecks("/health");
 
 app.Run();

@@ -10,11 +10,16 @@ Compose.
 
 | Сервис | Образ | Порт на хосте | Назначение |
 |---|---|---|---|
-| `llama-cpp` | `ghcr.io/ggml-org/llama.cpp:server` | `8081` → 8080 | Qwen3-VL-4B: разбор сканов и низкоеуверенных блоков |
+| `llama-cpp` | `ghcr.io/ggml-org/llama.cpp:server` | не публикуется (внутренний `8080`) | Qwen3-VL-4B: разбор сканов и низкоеуверенных блоков |
 | `mcp-web` | собирается из `docker/Dockerfile.web` | `5198` → 8080 | MCP по HTTP на `/mcp` |
 
 Модель (~2.3 ГБ + 432 МБ mmproj) **не зашивается в образ** — монтируется томом
 из папки на хосте (`MODELS_DIR`), так что пересборка образа не тянет веса.
+
+> Порт llama.cpp (`8080`) **наружу не публикуется**: `mcp-web` ходит к нему по
+> имени сервиса `llama-cpp` внутри сети Compose. Если нужен прямой доступ к VLM
+> с хоста или других машин, раскомментируйте блок `ports` у сервиса `llama-cpp`
+> в `docker-compose.yml` (лучше bind к `127.0.0.1` или за reverse-proxy).
 
 ### Шаг 1. Путь к модели
 
@@ -55,9 +60,22 @@ docker compose -f docker/docker-compose.yml up --build
 Проверка:
 
 ```powershell
-curl http://localhost:8081/health          # VLM готов
+# llama не публикуется наружу — готовность VLM смотрим изнутри контейнера:
+docker exec pdfinsight-llama curl -fsS http://localhost:8080/health
+docker compose -f docker/docker-compose.yml ps      # health обоих сервисов
 # MCP-эндпоинт: http://localhost:5198/mcp
 ```
+
+### Шаг 4. Папка с PDF (доступ к файлам)
+
+По умолчанию `FileAccess:Enabled=true` и пустой `AllowedDirectories` запрещают
+чтение **всех** файлов (fail-safe), поэтому `parse_pdf` вернул бы `Access denied`.
+В `docker-compose.yml` разрешённый корень уже задан: папка `docker/pdfs` на хосте
+(путь настраивается через `PDFINSIGHT_PDF_DIR`) монтируется в контейнер как
+`/data/pdfs` (read-only) и становится единственной разрешённой директорией.
+
+Кладите разбираемые PDF в `docker/pdfs` (или укажите свою папку через
+`PDFINSIGHT_PDF_DIR`) и передавайте инструмента путь `/data/pdfs/<файл>.pdf`.
 
 ### Остановка
 
@@ -83,15 +101,34 @@ environment:
 
 ## Доступ по сети (с других машин)
 
-По умолчанию порты публикуются на `localhost`. Чтобы открыть доступ извне:
+По умолчанию порт MCP публикуется на `localhost:5198`. Чтобы открыть доступ извне:
 
-1. На хосте с Docker разрешите входящие подключения к портам `5198` (MCP) и
-   при необходимости `8081` (VLM health/API).
+1. На хосте с Docker разрешите входящие подключения к порту `5198` (MCP).
+   Порт llama.cpp наружу не публикуется (он доступен только внутри compose-сети);
+   если нужен прямой доступ к VLM с других машин, раскомментируйте блок `ports`
+   у сервиса `llama-cpp` и ограничьте его reverse-proxy.
 2. Клиенты подключаются к `http://<хост>:5198/mcp`.
 
-> MCP-транспорт по HTTP не аутентифицируется сам по себе. Не выставляйте порт
-> `5198` напрямую в интернет — поставьте перед ним reverse-proxy с TLS и
-> авторизацией (например, Caddy/nginx или OAuth-прокси для MCP).
+### Безопасность веб-версии
+
+У `McpWeb` есть встроенные opt-in настройки (секция `Security`; подробнее в
+[configuration.md](configuration.md)). По умолчанию всё выключено — для локальной
+разработки это безопасно, но **для доступа по сети включите как минимум токен**:
+
+| Ключ (env) | По умолчанию | Что делает |
+|---|---|---|
+| `Security:ApiKey` (`PDFINSIGHT_Security__ApiKey`) | пусто | Bearer-токен на `/mcp`. Задайте длинный случайный секрет; клиент шлёт `Authorization: Bearer <токен>` |
+| `Security:AllowedCorsOrigins` (`PDFINSIGHT_Security__AllowedCorsOrigins__0`) | пусто | Разрешённые Origin для браузерных клиентов (CORS) |
+| `Security:RequireHttps` (`PDFINSIGHT_REQUIRE_HTTPS`) | `false` | HTTPS-редирект (307); включайте только при терминации TLS |
+
+Эндпоинт `/health` не перекрывается токеном — его опрашивают healthcheck и
+балансировщики. Сравнение токена выполняет за постоянное время
+(`CryptographicOperations.FixedTimeEquals`), поэтому секрет не «утекает» по времени
+ответа.
+
+> MCP-транспорт по HTTP сам по себе не аутентифицируется. Встроенный bearer-токен
+> закрывает базовый случай; для публичного доступа всё равно поставьте перед `5198`
+> reverse-proxy с TLS (Caddy/nginx) или OAuth-прокси для MCP.
 
 ## Сборка образа отдельно
 
@@ -101,10 +138,16 @@ environment:
 docker build -f docker/Dockerfile.web -t pdfinsight/mcp-web:local .
 docker run --rm -p 5198:8080 `
   -e PDFINSIGHT_Vlm__BaseUrl=http://host.docker.internal:8080 `
+  -e PDFINSIGHT_FileAccess__Enabled=true `
+  -e PDFINSIGHT_FileAccess__AllowedDirectories__0=/data/pdfs `
+  -v <путь-к-папке-с-pdf>:/data/pdfs:ro `
   pdfinsight/mcp-web:local
 ```
 
-`host.docker.internal` позволяет контейнеру достучаться до VLM на хосте.
+`host.docker.internal` позволяет контейнеру достучаться до VLM на хосте. Без
+`PDFINSIGHT_FileAccess__AllowedDirectories__0` политика доступа запрещает чтение
+всех файлов и `parse_pdf` вернёт `Access denied` — укажите абсолютный путь к
+папке с PDF и примонтируйте её в `/data/pdfs`.
 
 ## Ресурсы и производительность
 

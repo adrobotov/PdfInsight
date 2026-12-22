@@ -8,8 +8,9 @@
 # MCP-эндпоинт:  http://localhost:5198/mcp
 # Health MCP:     http://localhost:5198/health
 #
-# Порт llama-cpp (8080) наружу НЕ публикуется: он доступен только внутри
-# compose-сети по имени сервиса. Наружу выставлен только MCP-эндпоинт.
+# Порт llama-cpp (8080) внутри compose-сети доступен только по имени сервиса
+# `llama-cpp` и наружу НЕ публикуется (см. deployment-network.md). MCP-эндпоинт
+# публикуется на 5198. Если нужен внешний доступ к VLM — раскомментируйте port ниже.
 
 name: pdfinsight
 
@@ -30,6 +31,10 @@ services:
       # Локальная папка с моделью (D:\Models\Qwen3-VL-4B на Windows).
       # Путь можно переопределить переменной окружения MODELS_DIR.
       - ${MODELS_DIR:-./models}:/models:ro
+    # Наружу не публикуется: доступен только внутри сети compose (http://llama-cpp:8080).
+    # Раскомментируйте, если нужен прямой доступ к VLM с хоста:
+    # ports:
+    #   - "127.0.0.1:8080:8080"
     # GPU (CUDA) доступен при наличии nvidia-container-toolkit.
     # На CPU можно убрать блок deploy и добавить -ngl 0 в command.
     deploy:
@@ -69,6 +74,22 @@ services:
       # В образе pdftoppm системный (из poppler-utils), а не Windows-путь из
       # appsettings.json — переопределяем, иначе растеризация падает в контейнере.
       PDFINSIGHT_Rendering__PopplerPath: pdftoppm
+      # Политика доступа к файлам: разрешена только примонтированная папка /data/pdfs.
+      # Пустой AllowedDirectories при Enabled=true запрещает чтение всех файлов,
+      # поэтому здесь явно задаём разрешённый корень. Путь на хосте — PDFINSIGHT_PDF_DIR.
+      PDFINSIGHT_FileAccess__Enabled: "true"
+      PDFINSIGHT_FileAccess__AllowedDirectories__0: /data/pdfs
+      # Транспортная безопасность (опционально). Пусто = выключено (локальная разработка).
+      # Задайте PDFINSIGHT_API_KEY в docker/.env, чтобы включить bearer-токен на /mcp.
+      PDFINSIGHT_Security__ApiKey: ${PDFINSIGHT_API_KEY:-}
+      # Один разрешённый CORS-origin для браузерных клиентов; пусто = CORS выключен.
+      PDFINSIGHT_Security__AllowedCorsOrigins__0: ${PDFINSIGHT_CORS_ORIGIN:-}
+      # HTTPS-редирект включайте только при терминации TLS (за прокси или с HTTPS-эндпоинтом).
+      PDFINSIGHT_Security__RequireHttps: ${PDFINSIGHT_REQUIRE_HTTPS:-false}
+    volumes:
+      # Папка с PDF на хосте, доступная сервису как /data/pdfs (только чтение).
+      # Путь на хосте настраивается через PDFINSIGHT_PDF_DIR (см. docker/.env).
+      - ${PDFINSIGHT_PDF_DIR:-./pdfs}:/data/pdfs:ro
     deploy:
       resources:
         limits:

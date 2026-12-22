@@ -35,6 +35,12 @@ MCP-сервер, который разбирает PDF и **сам сообща
 Логика не дублируется: `McpWeb` ссылается на сборку `McpServer` и подключает её
 инструменты. Подробно — в [architecture.md](architecture.md).
 
+> HTTP-транспорт (`McpWeb`) может быть защищён bearer-токеном, CORS и
+> HTTPS-редиректом (секция `Security`, по умолчанию выключено), а доступ к PDF
+> ограничен политикой `FileAccess` (пустой `AllowedDirectories` при
+> `Enabled=true` запрещает чтение всех файлов). Подробно — в
+> [configuration.md](configuration.md) и [deployment-network.md](deployment-network.md).
+
 ## Быстрый выбор сценария
 
 - **Один локальный клиент (VS Code / Claude Code / Cursor)** → stdio,

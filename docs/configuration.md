@@ -7,7 +7,8 @@
 
 Порядок: env-переменные **переопределяют** `appsettings.json` (добавляются
 последними через `AddEnvironmentVariables("PDFINSIGHT_")`). Двойное нижнее
-подчёркивание `__` соответствует вложенности секций.
+подчёркивание `__` соответствует вложенности секций; `__0`, `__1` — элементам
+списков.
 
 ```powershell
 # appsettings.json:  "Vlm": { "BaseUrl": "..." }
@@ -34,7 +35,7 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
   "Vlm": {
     "Enabled": true,
     "BaseUrl": "http://127.0.0.1:8080",
-    "Model": "Qwen3-VL-4B-Instruct-UD-Q4_K_XL.gguf",
+    "Model": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
     "Temperature": 0.1,
     "MaxTokens": 2048,
     "TimeoutSeconds": 600
@@ -47,9 +48,19 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
   "FileAccess": {
     "Enabled": true,
     "AllowedDirectories": []
+  },
+  "Security": {
+    "ApiKey": null,
+    "RequireHttps": false,
+    "HttpsPort": 7107,
+    "AllowedCorsOrigins": []
   }
 }
 ```
+
+> Секция `Security` действует **только у `McpWeb`** (HTTP-транспорт): bearer-токен,
+> CORS и HTTPS-редирект имеют смысл лишь для сетевого доступа. У stdio-сервера
+> (`McpServer`) она просто игнорируется.
 
 ## Параметры
 
@@ -89,7 +100,7 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 |---|---|---|
 | `Enabled` | `true` | Выключатель: при `false` `hybrid` ведёт себя как `fast`, VLM не дёргается |
 | `BaseUrl` | `http://127.0.0.1:8080` | Адрес llama-server |
-| `Model` | `Qwen3-VL-4B-Instruct-UD-Q4_K_XL.gguf` | Имя модели в запросе (llama.cpp его игнорирует) |
+| `Model` | `Qwen3VL-4B-Instruct-Q4_K_M.gguf` | Метка модели в запросе. llama.cpp его игнорирует: реально грузится файл из `MODELS_DIR` (см. `docker-compose.yml`). Значение приведено к тому же имени, что монтирует compose |
 | `Temperature` | `0.1` | Температура генерации |
 | `MaxTokens` | `2048` | Максимум токенов в ответе |
 | `TimeoutSeconds` | `600` | Таймаут запроса к VLM (CPU-inference полной страницы может идти минуты) |
@@ -112,15 +123,38 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
 | Ключ | По умолчанию | Что делает |
 |---|---|---|
 | `Enabled` | `true` | Включить ограничение доступа к PDF-файлам. При `false` разрешены все пути (не рекомендуется для HTTP-транспорта) |
-| `AllowedDirectories` | `[]` | Список разрешённых директорий. Путь должен находиться внутри одной из них. Пустой список при `Enabled=true` запрещает доступ ко всем файлам |
+| `AllowedDirectories` | `[]` | Список разрешённых директорий. Путь должен находиться внутри одной из них. **Пустой список при `Enabled=true` запрещает доступ ко всем файлам** |
 
 > **Важно для HTTP-транспорта:** политика доступа особенно критична для `McpWeb`,
 > где клиент может передать произвольный путь. Для stdio-транспорта (`McpServer`)
 > политика обычно не нужна, так как клиент доверяется локально.
+>
+> **Из коробки веб-версия не читает ни одного файла** (`Enabled=true` + пустой
+> список = fail-safe deny). Задайте `AllowedDirectories` — через env
+> `PDFINSIGHT_FileAccess__AllowedDirectories__0=...` или в `appsettings.json`.
+> В `docker-compose.yml` это уже настроено: `docker/pdfs` монтируется в контейнер
+> как `/data/pdfs` и становится единственной разрешённой директорией.
+>
+> Сопоставление префикса пути выполнено с учётом разделителя, поэтому `/allowed`
+> не пропускает `/allowed-evil`.
+
+### Security — транспортная безопасность (только McpWeb)
+
+| Ключ | По умолчанию | Что делает |
+|---|---|---|
+| `ApiKey` | `null` | Bearer-токен на `/mcp`. Пусто/`null` = аутентификация выключена. Задайте секрет для сетевого запуска; клиент шлёт `Authorization: Bearer <токен>` |
+| `AllowedCorsOrigins` | `[]` | Список Origin для браузерных MCP-клиентов (CORS). Пусто = CORS выключен. Можно несколько: `AllowedCorsOrigins__0`, `__1`, …; `*` разрешает любой origin |
+| `RequireHttps` | `false` | HTTPS-редирект (307). Включайте только когда TLS терминается (за reverse-proxy или с HTTPS-эндпоинтом) |
+| `HttpsPort` | `7107` | Порт, на который указывает HTTPS-редирект |
+
+> Bearer-проверка выполняется middleware до MCP-обработчика; `/health` не
+> перекрывается (его дёргают healthcheck и балансировщики). Сравнение токена —
+> за постоянное время (`CryptographicOperations.FixedTimeEquals`).
 
 ## Переменные окружения
 
-Любой ключ переопределяется переменной `PDFINSIGHT_<Секция>__<Ключ>`:
+Любой ключ переопределяется переменной `PDFINSIGHT_<Секция>__<Ключ>`; элементы
+списка — `PDFINSIGHT_<Секция>__<Список>__<индекс>`:
 
 ```powershell
 $env:PDFINSIGHT_Vlm__BaseUrl        = "http://127.0.0.1:8080"
@@ -129,10 +163,20 @@ $env:PDFINSIGHT_Rendering__Dpi        = "200"
 $env:PDFINSIGHT_Rendering__PopplerPath = "C:/msys64/ucrt64/bin/pdftoppm.exe"
 $env:PDFINSIGHT_Scoring__LowConfidenceThreshold = "0.8"
 $env:PDFINSIGHT_Pipeline__MaxParallelVlm = "4"
+
+# FileAccess (список разрешённых директорий)
+$env:PDFINSIGHT_FileAccess__Enabled              = "true"
+$env:PDFINSIGHT_FileAccess__AllowedDirectories__0 = "D:\Projects\pdfs"
+$env:PDFINSIGHT_FileAccess__AllowedDirectories__1 = "\\nas\scans"
+
+# Security (только McpWeb)
+$env:PDFINSIGHT_Security__ApiKey                  = "длинный-случайный-секрет"
+$env:PDFINSIGHT_Security__AllowedCorsOrigins__0   = "https://app.example.com"
+$env:PDFINSIGHT_Security__RequireHttps             = "false"
 ```
 
-В Docker это задаётся в `environment:` сервиса `mcp-web`
-(см. [deployment-network.md](deployment-network.md)).
+В Docker это задаётся в `environment:` сервиса `mcp-web` (см.
+[deployment-network.md](deployment-network.md)) и в `docker/.env`.
 
 ## Где что применяется
 
@@ -142,5 +186,6 @@ $env:PDFINSIGHT_Pipeline__MaxParallelVlm = "4"
 | `PdfInsight.McpWeb` | `src/PdfInsight.McpWeb/appsettings.json` |
 | `PdfInsight.McpWeb` (dev) | `.../appsettings.Development.json` (только уровни логирования) |
 
-Оба файла по умолчанию идентичны. Меняйте оба, если значение должно действовать
-для обоих транспортов, либо задавайте через env-переменные — они перекрывают всё.
+Секции `Scoring`/`Routing`/`Rendering`/`Vlm`/`Pipeline`/`Cache`/`FileAccess` в обоих
+файлах по умолчанию идентичны. Секция `Security` есть только у `McpWeb`. Меняйте
+общие секции в обоих файлах, либо задавайте через env-переменные — они перекрывают всё.

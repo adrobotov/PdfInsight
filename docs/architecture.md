@@ -12,10 +12,10 @@ PdfInsight.slnx
 │   ├── PdfInsight.McpServer/       exe — stdio-транспорт MCP
 │   └── PdfInsight.McpWeb/          web — HTTP-транспорт MCP (обёртка над McpServer)
 └── tests/
-    ├── PdfInsight.Tests/           xunit — тесты ядра (82)
+    ├── PdfInsight.Tests/           xunit — тесты ядра (149)
     ├── PdfInsight.Tests.Common/    библиотека — общие хелперы тестов
     ├── PdfInsight.McpServer.Tests/ xunit — тесты инструментов (7)
-    └── PdfInsight.McpWeb.Tests/    xunit — тесты HTTP-хоста (5)
+    └── PdfInsight.McpWeb.Tests/    xunit — тесты HTTP-хоста (11)
 ```
 
 | Проект | Тип | Зависит от | Назначение |
@@ -31,7 +31,7 @@ DI. Поэтому `McpWeb` не переписывает логику, а сс�
 ```csharp
 builder.Services
     .AddMcpServer()
-    .WithHttpTransport(options => options.Stateless = true)
+    .WithHttpTransport(options => options.Stateless = false)   // stateful: сервер выдаёт Mcp-Session-Id
     .WithToolsFromAssembly(typeof(PdfInsight.McpServer.Tools.ParsePdfTool).Assembly);
 ```
 
@@ -98,7 +98,7 @@ PDF + bbox → PdfRenderer (pdftoppm crop) → PNG → VlmClient → markdown
 
 - **stdio** (`McpServer`):stdout занят под JSON-RPC, поэтому логи принудительно
   уводятся в stderr (`LogToStandardErrorThreshold = Trace`).
-- **HTTP** (`McpWeb`): stateless-режим — каждый `POST /mcp` самодостаточен.
+- **HTTP** (`McpWeb`): stateful streamable-HTTP — сервер выдаёт `Mcp-Session-Id` на `initialize`, а клиент несёт его в последующих запросах (за балансировщиком нужна session affinity).
 - JSON-контракт инструментов задаётся в `ToolJson.cs`: snake_case, enum как строки,
   null пропускаются. Ошибки возвращаются как `isError: true` с внятным текстом
   (`ToolResult.Describe`), а не как безликое «An error occurred».

@@ -35,6 +35,8 @@
      -p 5198:8080 -v "${PWD}\output:/data" `
      -e PDFINSIGHT_Vlm__BaseUrl=http://llama-cpp:8080 `
      -e PDFINSIGHT_Rendering__PopplerPath=pdftoppm `
+      -e PDFINSIGHT_FileAccess__Enabled=true `
+      -e PDFINSIGHT_FileAccess__AllowedDirectories__0=/data `
      pdfinsight/mcp-web:local
    ```
 

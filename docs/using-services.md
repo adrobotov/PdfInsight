@@ -55,6 +55,21 @@ npx @modelcontextprotocol/inspector dotnet run --project src/PdfInsight.McpServe
 npx @modelcontextprotocol/inspector
 ```
 
+### Безопасность HTTP-транспорта
+
+Когда у `McpWeb` задан `Security:ApiKey`, каждый запрос к `/mcp` должен нести
+заголовок `Authorization: Bearer <токен>`; иначе сервер ответит `401`. Эндпоинт
+`/health` при этом открыт — его опрашивают healthcheck и балансировщики.
+
+- клиенты с поддержкой произвольных заголовков шлют `Authorization: Bearer ...`;
+- `extract-book` принимает `--api-key` или переменную `PDFINSIGHT_API_KEY`
+  (см. [batch-extraction.md](batch-extraction.md)).
+
+> **Удалённый доступ:** путь в аргументах инструмента (`path`) резолвится на
+> **сервере**, а не на машине клиента, и должен лежать в одной из
+> `FileAccess:AllowedDirectories`. Не выставляйте порт `5198` в интернет без TLS
+> и токена — см. [deployment-network.md](deployment-network.md).
+
 ## Инструменты
 
 ### parse_pdf
@@ -136,6 +151,7 @@ npx @modelcontextprotocol/inspector
 | Ситуация | Сообщение |
 |---|---|
 | Нет файла | `File not found: <path>` |
+| Доступ к файлу запрещён политикой | `Access denied: ...` |
 | Неверный аргумент | `Invalid argument: <детали>` |
 | VLM недоступен | `VLM unavailable: <причина>` |
 | Таймаут VLM/pdftoppm | `Timeout: <подробности>` |
