@@ -74,7 +74,11 @@
   - `TrackedVlmEngine` — wrapper around IVlmEngine for usage tracking
   - `ParseSummary` extended with VlmInputTokens, VlmOutputTokens, VlmTimeMs, VlmPagesProcessed
   - 5 unit tests for VlmUsageTracker
-- **10.2 — Бюджет VLM.** ⏸ Отложено
+- **10.2 — Бюджет VLM.** ✅ Выполнено:
+  - `VlmCallBudget` — thread-safe budget tracker per document
+  - `PipelineOptions.MaxVlmCallsPerDocument` — configuration option (0 = unlimited)
+  - Integration in VlmTranscriptionService and VlmRepairService
+  - 5 unit tests for VlmCallBudget
 - **10.3 — Умный роутинг.** ⏸ Отложено (требует CER из этапа 8)
 - **10.4 — Кэш по регионам.** ⏸ Отложено
 

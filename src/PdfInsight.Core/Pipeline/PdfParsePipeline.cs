@@ -20,6 +20,12 @@ public sealed class PipelineOptions
 
     /// <summary>Pages without a text layer are sent to the VLM as whole pages.</summary>
     public bool SendScannedPagesToVlm { get; set; } = true;
+
+    /// <summary>
+    /// Maximum number of VLM calls per document. When exceeded, remaining pages
+    /// are marked as "skipped" instead of calling VLM. 0 means unlimited.
+    /// </summary>
+    public int MaxVlmCallsPerDocument { get; set; } = 0;
 }
 
 /// <summary>Result of <c>inspect_region</c>: VLM reading of one page region.</summary>

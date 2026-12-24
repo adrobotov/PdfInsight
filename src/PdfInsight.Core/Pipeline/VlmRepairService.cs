@@ -67,6 +67,8 @@ internal sealed class VlmRepairService(
             return;
         }
 
+        // Create budget tracker for this document
+        var budget = new VlmCallBudget(pipelineOptions.Value.MaxVlmCallsPerDocument);
         var repaired = new ConcurrentDictionary<int, ParsedPage>();
         var done = 0;
         progress?.Report(new PipelineProgress(0, targets.Count, $"Repairing {targets.Count} pages"));
@@ -76,6 +78,13 @@ internal sealed class VlmRepairService(
             new ParallelOptions { MaxDegreeOfParallelism = pipelineOptions.Value.MaxParallelVlm, CancellationToken = cancellationToken },
             async (page, token) =>
             {
+                // Check budget before making VLM call
+                if (!budget.TryReserve())
+                {
+                    logger.LogWarning("VLM call budget exhausted for page {Page}; skipping repair.", page.Page);
+                    return;
+                }
+
                 await vlmLimiter.AcquireAsync(token);
                 try
                 {
