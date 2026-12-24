@@ -13,4 +13,19 @@ public sealed class RenderingOptions
 
     /// <summary>Directory for temporary PNGs; null = system temp.</summary>
     public string? TempDirectory { get; set; }
+
+    /// <summary>
+    /// Maximum number of concurrent pdftoppm renders across the application (CORE-17).
+    /// Each render is a separate process that can use significant CPU/RAM.
+    /// </summary>
+    public int MaxParallelRender { get; set; } = 2;
+
+    /// <summary>Maximum number of region PNGs kept in the temp directory (CORE-17).</summary>
+    public int TempPngMaxFiles { get; set; } = 200;
+
+    /// <summary>Maximum total size of region PNGs kept in the temp directory, in megabytes (CORE-17).</summary>
+    public long TempPngMaxTotalMb { get; set; } = 256;
+
+    /// <summary>Region PNG time-to-live in hours; 0 disables expiry (CORE-17).</summary>
+    public int TempPngTtlHours { get; set; } = 24;
 }

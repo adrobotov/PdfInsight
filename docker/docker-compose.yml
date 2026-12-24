@@ -44,8 +44,23 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+        limits:
+          # Ограничения на CPU-инференс и память; на GPU память модели
+          # выделяется отдельно, но лимит страхует от вытеснения хоста.
+          cpus: "4"
+          memory: 8G
+    # Hardening: без привилегий, без лишних capabilities, ФС только для чтения.
+    # /tmp — tmpfs, потому что llama-server пишет временные файлы туда.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     healthcheck:
       # llama-server отдаёт /health; curl есть в базовом образе ggml-org.
+      # CI (docker job) проверяет наличие curl в образе перед smoke-тестом.
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
       interval: 10s
       timeout: 5s
@@ -86,6 +101,12 @@ services:
       PDFINSIGHT_Security__AllowedCorsOrigins__0: ${PDFINSIGHT_CORS_ORIGIN:-}
       # HTTPS-редирект включайте только при терминации TLS (за прокси или с HTTPS-эндпоинтом).
       PDFINSIGHT_Security__RequireHttps: ${PDFINSIGHT_REQUIRE_HTTPS:-false}
+      # Кэш парсинга в tmpfs: ФС контейнера read-only, а кэш пишется на диск.
+      PDFINSIGHT_Cache__Directory: /tmp/pdfinsight-cache
+      # Скачивание PDF по URL: папка загрузок и её разрешение в политике доступа,
+      # иначе аргумент url вернёт Access denied.
+      PDFINSIGHT_Fetch__Directory: /tmp/pdfinsight-fetch
+      PDFINSIGHT_FileAccess__AllowedDirectories__1: /tmp/pdfinsight-fetch
     volumes:
       # Папка с PDF на хосте, доступная сервису как /data/pdfs (только чтение).
       # Путь на хосте настраивается через PDFINSIGHT_PDF_DIR (см. docker/.env).
@@ -95,8 +116,17 @@ services:
         limits:
           cpus: "2"
           memory: 2G
+    # Hardening: без привилегий, без лишних capabilities, ФС только для чтения.
+    # /tmp — tmpfs (кэш и временные PNG pdftoppm пишутся туда).
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health/live || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -63,6 +63,9 @@ docker compose -f docker/docker-compose.yml up --build
 # llama не публикуется наружу — готовность VLM смотрим изнутри контейнера:
 docker exec pdfinsight-llama curl -fsS http://localhost:8080/health
 docker compose -f docker/docker-compose.yml ps      # health обоих сервисов
+# Liveness (процесс жив) и readiness (VLM + Poppler) веб-хоста:
+curl http://localhost:5198/health/live
+curl http://localhost:5198/health/ready
 # MCP-эндпоинт: http://localhost:5198/mcp
 ```
 
@@ -118,13 +121,16 @@ environment:
 | Ключ (env) | По умолчанию | Что делает |
 |---|---|---|
 | `Security:ApiKey` (`PDFINSIGHT_Security__ApiKey`) | пусто | Bearer-токен на `/mcp`. Задайте длинный случайный секрет; клиент шлёт `Authorization: Bearer <токен>` |
+| `Security:RequireApiKey` (`PDFINSIGHT_Security__RequireApiKey`) | `false` | При `true` контейнер не стартует в `Production` без `ApiKey` (fail-fast) |
 | `Security:AllowedCorsOrigins` (`PDFINSIGHT_Security__AllowedCorsOrigins__0`) | пусто | Разрешённые Origin для браузерных клиентов (CORS) |
-| `Security:RequireHttps` (`PDFINSIGHT_REQUIRE_HTTPS`) | `false` | HTTPS-редирект (307); включайте только при терминации TLS |
+| `Security:RequireHttps` (`PDFINSIGHT_Security__RequireHttps`) | `false` | HTTPS-редирект (307); включайте только при терминации TLS |
 
-Эндпоинт `/health` не перекрывается токеном — его опрашивают healthcheck и
-балансировщики. Сравнение токена выполняет за постоянное время
-(`CryptographicOperations.FixedTimeEquals`), поэтому секрет не «утекает» по времени
-ответа.
+Health-эндпоинты (`/health/live`, `/health/ready` и алиас `/health`) не
+перекрываются токеном — их опрашивают Docker healthcheck и балансировщики.
+`/health/live` всегда отвечает `200`, пока жив процесс; `/health/ready` возвращает
+`503`, если VLM или Poppler недоступны. Сравнение токена выполняет за постоянное
+время (`CryptographicOperations.FixedTimeEquals`), поэтому секрет не «утекает» по
+времени ответа.
 
 > MCP-транспорт по HTTP сам по себе не аутентифицируется. Встроенный bearer-токен
 > закрывает базовый случай; для публичного доступа всё равно поставьте перед `5198`

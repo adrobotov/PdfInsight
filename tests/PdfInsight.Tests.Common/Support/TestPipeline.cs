@@ -19,9 +19,14 @@ public static class TestPipeline
         string cacheDirectory,
         string? popplerPath = null,
         bool vlmEnabled = true,
-        PipelineOptions? pipelineOptions = null)
+        PipelineOptions? pipelineOptions = null,
+        VlmOptions? vlmOptions = null,
+        RouterOptions? routerOptions = null,
+        ScoringOptions? scoringOptions = null)
     {
-        var vlmOptions = new VlmOptions { Enabled = vlmEnabled, BaseUrl = baseUrl };
+        var effectiveVlmOptions = vlmOptions ?? new VlmOptions { Enabled = vlmEnabled, BaseUrl = baseUrl };
+        var effectiveRouterOptions = routerOptions ?? new RouterOptions();
+        var effectiveScoringOptions = scoringOptions ?? new ScoringOptions();
         var renderingOptions = new RenderingOptions
         {
             PopplerPath = popplerPath ?? "pdftoppm",
@@ -31,15 +36,16 @@ public static class TestPipeline
         var effectivePipelineOptions = pipelineOptions ?? new PipelineOptions();
         return new PdfParsePipeline(
             new PdfTextExtractor(),
-            new PageRouter(new RouterOptions()),
-            new ConfidenceScorer(new ScoringOptions()),
+            new PageRouter(effectiveRouterOptions),
+            new ConfidenceScorer(effectiveScoringOptions),
             new PdfRenderer(renderingOptions),
-            new VlmClient(new HttpClient { BaseAddress = new Uri(baseUrl) }, vlmOptions),
+            new VlmClient(new HttpClient { BaseAddress = new Uri(baseUrl) }, effectiveVlmOptions),
             new FileParseCache(cacheDirectory),
+            new PngCache(cacheDirectory),
             new AllowAllFileAccessPolicy(),
             new VlmConcurrencyLimiter(effectivePipelineOptions.MaxParallelVlm),
-            Options.Create(new ScoringOptions()),
-            Options.Create(vlmOptions),
+            Options.Create(effectiveScoringOptions),
+            Options.Create(effectiveVlmOptions),
             Options.Create(effectivePipelineOptions),
             NullLogger<PdfParsePipeline>.Instance);
     }

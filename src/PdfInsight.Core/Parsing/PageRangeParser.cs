@@ -51,7 +51,7 @@ public static class PageRangeParser
             for (var page = from; page <= to; page++)
             {
                 Add(result, page, pageCount);
-                
+
                 // Stop early if we hit the limit within a range.
                 if (result.Count >= MaxPagesLimit)
                 {

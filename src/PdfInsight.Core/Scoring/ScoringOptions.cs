@@ -14,4 +14,10 @@ public sealed class ScoringOptions
 
     /// <summary>Average word length below which a block is considered fragmented.</summary>
     public double FragmentedWordLength { get; set; } = 2.5;
+
+    /// <summary>
+    /// Share of vowel-less / repeated-character words above which a block is flagged as
+    /// garbled (CORE-15). Only applied to non-table blocks.
+    /// </summary>
+    public double GarbledWordRatioThreshold { get; set; } = 0.4;
 }

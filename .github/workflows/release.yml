@@ -10,16 +10,17 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  # Собирает framework-dependent zip-артефакты stdio-сервера под Windows и Linux.
-  # Пользователям нужен .NET 10 runtime (или использовать Docker-образ для HTTP).
+  # Собирает self-contained zip-артефакты stdio-сервера и web-хоста под Windows и
+  # Linux (запускаются без установленного .NET runtime).
   build-artifacts:
-    name: Build artifacts (${{ matrix.rid }})
+    name: Build artifacts (${{ matrix.app }}/${{ matrix.rid }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
+        app: [McpServer, McpWeb]
         rid: [win-x64, linux-x64]
 
     steps:
@@ -31,19 +32,61 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Publish McpServer
-        run: dotnet publish src/PdfInsight.McpServer/PdfInsight.McpServer.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o publish/${{ matrix.rid }}
+      - name: Publish ${{ matrix.app }}
+        run: >
+          dotnet publish src/PdfInsight.${{ matrix.app }}/PdfInsight.${{ matrix.app }}.csproj
+          -c Release -r ${{ matrix.rid }} --self-contained true -o publish/${{ matrix.app }}-${{ matrix.rid }}
 
       - name: Create zip
         run: |
-          cd publish/${{ matrix.rid }}
-          zip -r ../../pdfinsight-mcpserver-${{ matrix.rid }}.zip .
+          cd publish/${{ matrix.app }}-${{ matrix.rid }}
+          zip -r ../../pdfinsight-${{ matrix.app }}-${{ matrix.rid }}.zip .
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pdfinsight-mcpserver-${{ matrix.rid }}
-          path: pdfinsight-mcpserver-${{ matrix.rid }}.zip
+          name: pdfinsight-${{ matrix.app }}-${{ matrix.rid }}
+          path: pdfinsight-${{ matrix.app }}-${{ matrix.rid }}.zip
+          if-no-files-found: error
+
+  # INF-3: SPDX SBOM of the published web host, attached to the release.
+  sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install sbom-tool
+        run: dotnet tool install --global Microsoft.SBOM.DotNetTool
+
+      - name: Publish (build drop)
+        run: dotnet publish src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj -c Release -o publish
+
+      - name: Generate SBOM
+        run: >
+          sbom-tool generate
+          -b publish
+          -bc .
+          -pn PdfInsight
+          -pv "${GITHUB_REF_NAME#v}"
+          -ps PdfInsight
+          -nsb "https://github.com/${{ github.repository }}"
+          -o sbom
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfinsight-sbom
+          path: sbom/**/manifest.spdx.json
           if-no-files-found: error
 
   build-and-push:
@@ -92,7 +135,7 @@ jobs:
   release:
     name: Publish GitHub release
     runs-on: ubuntu-latest
-    needs: [build-artifacts, build-and-push]
+    needs: [build-artifacts, build-and-push, sbom]
     permissions:
       contents: write
 
@@ -109,5 +152,7 @@ jobs:
           name: Release ${{ github.ref_name }}
           draft: false
           prerelease: false
-          files: artifacts/**/*.zip
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/manifest.spdx.json
           generate_release_notes: true

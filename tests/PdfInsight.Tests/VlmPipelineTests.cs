@@ -130,6 +130,62 @@ public class VlmPipelineTests : IAsyncLifetime
     }
 
     [PopplerFact]
+    public async Task Hybrid_repair_replaces_low_confidence_block_without_duplicates()
+    {
+        var poppler = PopplerLocator.Find();
+
+        _server.Reply = "Recovered clean text";
+        var bytes = MinimalPdfBuilder.BuildLines(
+            [
+                "Quarterly report summary with enough characters",
+                "1a2b3c4d5e6f7g8h9i0j#$%",
+            ],
+            topY: 700,
+            lineGap: 80);
+        var path = MinimalPdfBuilder.WriteBytesToTempFile(bytes);
+        _tempFiles.Add(path);
+
+        var result = await Pipeline().ParseAsync(path, "hybrid");
+
+        var page = Assert.Single(result.Pages);
+        Assert.Equal("vlm", page.Engine);
+        Assert.Equal(1, _server.Completions);
+        Assert.Equal(2, page.Blocks.Count);
+        Assert.Equal("Recovered clean text", page.Blocks[1].Text);
+        Assert.Contains("Recovered clean text", page.Markdown);
+        Assert.DoesNotContain("1a2b3c4d5e6f7g8h9i0j", page.Markdown);
+        Assert.Empty(page.LowConfidenceBlocks);
+        Assert.True(page.Confidence >= 0.75, $"expected repaired confidence, got {page.Confidence}");
+    }
+
+    [PopplerFact]
+    public async Task Hybrid_repair_does_not_promote_block_when_logprob_is_low()
+    {
+        var poppler = PopplerLocator.Find();
+
+        // The model returns another garbled string and is unsure of it (low logprob),
+        // so the repaired block must not be promoted above the 0.85 floor (CORE-15).
+        _server.Reply = "1a2b3c4d5e6f7g8h9i0j#$%";
+        _server.Logprob = -3.0;
+
+        var bytes = MinimalPdfBuilder.BuildLines(
+            [
+                "Quarterly report summary with enough characters",
+                "1a2b3c4d5e6f7g8h9i0j#$%",
+            ],
+            topY: 700,
+            lineGap: 80);
+        var path = MinimalPdfBuilder.WriteBytesToTempFile(bytes);
+        _tempFiles.Add(path);
+
+        var result = await Pipeline().ParseAsync(path, "hybrid");
+
+        var page = Assert.Single(result.Pages);
+        var repaired = page.Blocks[1];
+        Assert.True(repaired.Confidence < 0.85, $"expected unpromoted confidence, got {repaired.Confidence}");
+    }
+
+    [PopplerFact]
     public async Task Hybrid_repairs_scanned_page_via_vlm()
     {
         var poppler = PopplerLocator.Find();
@@ -163,6 +219,22 @@ public class VlmPipelineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Hybrid_marks_scanned_page_failed_when_vlm_is_down()
+    {
+        _server.Healthy = false;
+        var path = TempPdf("Short"); // below MinTextChars -> classified as scanned
+
+        var result = await Pipeline().ParseAsync(path, "hybrid");
+
+        var page = Assert.Single(result.Pages);
+        Assert.Equal(PageKind.Scanned, page.Kind);
+        Assert.NotNull(page.Error);
+        Assert.Contains("VLM unavailable", page.Error);
+        Assert.Equal(1, result.Summary.PagesFailed);
+        Assert.Equal(0, result.Summary.PagesOk);
+    }
+
+    [Fact]
     public async Task Fast_mode_never_calls_the_vlm()
     {
         _server.Reply = "Should not be used.";
@@ -172,6 +244,81 @@ public class VlmPipelineTests : IAsyncLifetime
 
         Assert.Equal(0, _server.Completions);
         Assert.Equal("text_layer", result.Pages[0].Engine);
+    }
+
+    [PopplerFact]
+    public async Task Vlm_mode_transcribes_every_page_with_the_vlm()
+    {
+        var poppler = PopplerLocator.Find();
+
+        _server.Reply = "Model transcription.";
+        var path = TempPdf("Quarterly report summary with enough characters");
+
+        var result = await Pipeline().ParseAsync(path, "vlm");
+
+        var page = Assert.Single(result.Pages);
+        Assert.Equal("vlm", page.Engine);
+        Assert.Equal("Model transcription.", page.Markdown);
+        Assert.Equal(0.5, page.Confidence);
+        Assert.Equal(PageKind.Text, page.Kind);
+        Assert.Empty(page.Blocks);
+        Assert.Empty(page.LowConfidenceBlocks);
+        Assert.Null(page.Error);
+        Assert.Equal(1, _server.Completions);
+        Assert.Contains("data:image/png;base64,", _server.LastBody);
+        Assert.Equal(1, result.Summary.PagesRepaired);
+        Assert.Equal(0, result.Summary.PagesOk);
+    }
+
+    [Fact]
+    public async Task Vlm_mode_marks_all_pages_failed_when_vlm_is_down()
+    {
+        _server.Healthy = false;
+        var path = TempPdf("Quarterly report summary with enough characters");
+
+        var result = await Pipeline().ParseAsync(path, "vlm");
+
+        var page = Assert.Single(result.Pages);
+        Assert.NotNull(page.Error);
+        Assert.Contains("VLM unavailable", page.Error);
+        Assert.Equal(1, result.Summary.PagesFailed);
+        Assert.Equal(0, result.Summary.PagesRepaired);
+        Assert.Equal(0, _server.Completions);
+    }
+
+    [Fact]
+    public async Task Vlm_mode_requires_vlm_to_be_enabled()
+    {
+        var path = TempPdf("Quarterly report summary with enough characters");
+        var pipeline = TestPipeline.Create(_server.BaseUrl, _cacheDirectory, vlmEnabled: false);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.ParseAsync(path, "vlm"));
+
+        Assert.Contains("VLM is disabled", ex.Message);
+    }
+
+    [PopplerFact]
+    public async Task Vlm_mode_caches_its_result_separately_from_fast_mode()
+    {
+        var poppler = PopplerLocator.Find();
+
+        _server.Reply = "Model transcription.";
+        var path = TempPdf("Quarterly report summary with enough characters");
+        var pipeline = Pipeline();
+
+        var first = await pipeline.ParseAsync(path, "vlm");
+        Assert.Equal(1, _server.Completions);
+
+        // The second vlm call is served from the vlm cache entry: no new completion.
+        var second = await pipeline.ParseAsync(path, "vlm");
+        Assert.Equal(1, _server.Completions);
+        Assert.Equal("Model transcription.", Assert.Single(second.Pages).Markdown);
+        Assert.Equal("vlm", Assert.Single(first.Pages).Engine);
+
+        // fast mode must not reuse the vlm cache entry: it scores the text layer instead.
+        var fast = await pipeline.ParseAsync(path, "fast");
+        Assert.Equal("text_layer", Assert.Single(fast.Pages).Engine);
+        Assert.Equal(1, _server.Completions);
     }
 
     [PopplerFact]
@@ -268,5 +415,47 @@ public class VlmPipelineTests : IAsyncLifetime
         var result = await pipeline.DiffEnginesAsync(path, pages: "1", dpi: null, instruction: null, CancellationToken.None);
 
         Assert.NotNull(result);
+    }
+
+    [PopplerFact]
+    public async Task Diff_engines_reuses_the_cached_png_when_the_result_cache_is_gone()
+    {
+        var poppler = PopplerLocator.Find();
+
+        _server.Reply = "Quarterly report summary with enough characters";
+        var path = TempPdf("Quarterly report summary with enough characters");
+        var pipeline = Pipeline();
+
+        await pipeline.DiffEnginesAsync(path, pages: null, dpi: null, instruction: null, CancellationToken.None);
+
+        var png = Assert.Single(Directory.GetFiles(Path.Combine(_cacheDirectory, "png"), "*.png"));
+        var writtenAt = File.GetLastWriteTimeUtc(png);
+
+        // Drop the JSON result cache but keep the PNG cache: the next diff must reuse
+        // the rendered image instead of spawning pdftoppm again.
+        foreach (var json in Directory.GetFiles(_cacheDirectory, "v2-*.json"))
+        {
+            File.Delete(json);
+        }
+
+        var second = await pipeline.DiffEnginesAsync(path, pages: null, dpi: null, instruction: null, CancellationToken.None);
+
+        Assert.Equal("agree", Assert.Single(second.Pages).Verdict);
+        Assert.Equal(writtenAt, File.GetLastWriteTimeUtc(png));
+    }
+
+    [PopplerFact]
+    public async Task Hybrid_repair_caches_the_rendered_scan_png()
+    {
+        var poppler = PopplerLocator.Find();
+
+        _server.Reply = "Recovered scan text.";
+        var path = TempPdf("Short"); // below MinTextChars -> classified as scanned
+
+        var result = await Pipeline().ParseAsync(path, "hybrid");
+
+        Assert.Equal("vlm", Assert.Single(result.Pages).Engine);
+        var png = Assert.Single(Directory.GetFiles(Path.Combine(_cacheDirectory, "png"), "*.png"));
+        Assert.True(new FileInfo(png).Length > 0);
     }
 }

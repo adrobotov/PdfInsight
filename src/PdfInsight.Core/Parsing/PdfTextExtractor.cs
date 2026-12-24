@@ -44,6 +44,31 @@ public sealed class PdfTextExtractor
         return (document.NumberOfPages, pages, ExtractDocumentInfo(document));
     }
 
+    /// <summary>
+    /// Reads document metadata and the requested pages in a single document open.
+    /// Preferred over <see cref="Extract(string, IReadOnlyList{int})"/> when the caller
+    /// only has a page-range string: it avoids a separate <see cref="GetPageCount"/> pass.
+    /// </summary>
+    public (int PageCount, IReadOnlyList<ExtractedPage> Pages, DocumentInfo Info) Extract(string path, string? pageRange)
+    {
+        using var stream = File.OpenRead(path);
+        using var document = PdfDocument.Open(stream);
+
+        var pageNumbers = PageRangeParser.Parse(pageRange, document.NumberOfPages);
+        var pages = new List<ExtractedPage>(pageNumbers.Count);
+        foreach (var number in pageNumbers)
+        {
+            if (number < 1 || number > document.NumberOfPages)
+            {
+                continue;
+            }
+
+            pages.Add(ExtractPage(document.GetPage(number)));
+        }
+
+        return (document.NumberOfPages, pages, ExtractDocumentInfo(document));
+    }
+
     private static DocumentInfo ExtractDocumentInfo(UglyToad.PdfPig.PdfDocument document)
     {
         var info = document.Information;
@@ -85,11 +110,11 @@ public sealed class PdfTextExtractor
                 baselineY));
         }
 
-        var blocks = BlockBuilder.Build(words);
-        
+        var blocks = BlockBuilder.Build(words, page.Height);
+
         // Detect tables and update block types.
         var updatedBlocks = TableDetector.DetectTables(words, blocks);
-        
+
         return new ExtractedPage(
             page.Number,
             page.Width,

@@ -13,16 +13,21 @@ MCP-сервер, который разбирает PDF и **сам сообща
 | [deployment-local.md](deployment-local.md) | Развёртывание на одной машине: stdio, web, нативный VLM |
 | [deployment-network.md](deployment-network.md) | Сетевое и контейнерное развёртывание (Docker Compose, GPU) |
 | [configuration.md](configuration.md) | Все параметры `appsettings.json` и переменные окружения |
-| [using-services.md](using-services.md) | Подключение клиентов и работа с тремя инструментами |
+| [using-services.md](using-services.md) | Подключение клиентов и работа с четырьмя инструментами |
 | [batch-extraction.md](batch-extraction.md) | Пакетное извлечение книг в Markdown (`tools/extract-book`) |
+| [../scripts/README.md](../scripts/README.md) | Пакетные скрипты: разбор примеров в `input/`, сравнение движков, оркестрация книги |
+| [operations.md](operations.md) | Эксплуатация: health, метрики, алерты, runbook инцидентов |
+| [../SECURITY.md](../SECURITY.md) | Threat model и сообщение об уязвимостях |
+| [../CONTRIBUTING.md](../CONTRIBUTING.md) | Участие в разработке, сборка и тесты |
 
-## Три инструмента
+## Четыре инструмента
 
 | Инструмент | Что делает | Нужен VLM |
 |---|---|---|
-| `parse_pdf` | Текстовый слой, классификация страниц, скоринг блоков, `low_confidence_blocks` | нет (в режиме `fast`) |
+| `parse_pdf` | Текстовый слой, классификация страниц, скоринг блоков, `low_confidence_blocks` | нет (`fast`); да (`hybrid`, `vlm`) |
 | `inspect_region` | Рендерит область страницы и читает её через VLM | да |
 | `diff_engines` | Сравнивает текстовый слой и VLM постранично, даёт `similarity` и `verdict` | да |
+| `get_document_structure` | Закладки (outline), ссылки, аннотации и изображения документа | нет |
 
 ## Два транспорта
 

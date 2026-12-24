@@ -33,8 +33,8 @@ public sealed record ParseCacheKey(string Path, DateTimeOffset Mtime, long Size,
     public string PathHash => Convert.ToHexString(SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(Path)))
         .ToLowerInvariant()[..16];
 
-    public string PagesHash => Pages is null 
-        ? "all" 
+    public string PagesHash => Pages is null
+        ? "all"
         : Convert.ToHexString(SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(Pages)))
             .ToLowerInvariant()[..16];
 
@@ -49,6 +49,15 @@ public interface IParseCache
 {
     Task<string?> TryReadAsync(ParseCacheKey key, CancellationToken cancellationToken = default);
     Task WriteAsync(ParseCacheKey key, string payload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the most recent full parse result stored under the PDF content hash
+    /// (see <c>ParseResult.Sha1</c>), used by the <c>pdfinsight://cached/{sha1}</c> resource.
+    /// </summary>
+    Task<string?> TryReadBySha1Async(string sha1, CancellationToken cancellationToken = default);
+
+    /// <summary>Stores the full parse result under the PDF content hash.</summary>
+    Task WriteBySha1Async(string sha1, string payload, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Stores cached JSON payloads as files under a cache directory.</summary>
@@ -84,6 +93,14 @@ public sealed class FileParseCache : IParseCache
 
         try
         {
+            // TTL must be enforced on read as well: a cache directory may sit
+            // untouched for longer than the TTL and no write would evict it.
+            if (_ttl > TimeSpan.Zero && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > _ttl)
+            {
+                TryDelete(path);
+                return null;
+            }
+
             return await File.ReadAllTextAsync(path, cancellationToken);
         }
         catch (IOException)
@@ -95,6 +112,50 @@ public sealed class FileParseCache : IParseCache
     public async Task WriteAsync(ParseCacheKey key, string payload, CancellationToken cancellationToken = default)
     {
         var target = Path.Combine(_root, key.FileName);
+        await WriteFileAsync(target, payload, cancellationToken);
+    }
+
+    public async Task<string?> TryReadBySha1Async(string sha1, CancellationToken cancellationToken = default)
+    {
+        if (!IsValidSha1(sha1))
+        {
+            return null;
+        }
+
+        var path = Sha1Path(sha1);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (_ttl > TimeSpan.Zero && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > _ttl)
+            {
+                TryDelete(path);
+                return null;
+            }
+
+            return await File.ReadAllTextAsync(path, cancellationToken);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    public async Task WriteBySha1Async(string sha1, string payload, CancellationToken cancellationToken = default)
+    {
+        if (!IsValidSha1(sha1))
+        {
+            return;
+        }
+
+        await WriteFileAsync(Sha1Path(sha1), payload, cancellationToken);
+    }
+
+    private async Task WriteFileAsync(string target, string payload, CancellationToken cancellationToken)
+    {
         // A unique temp name keeps concurrent writers for the same key from
         // colliding on a shared intermediate file.
         var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -117,6 +178,16 @@ public sealed class FileParseCache : IParseCache
             TryDelete(temp);
         }
     }
+
+    /// <summary>
+    /// SHA-1 names are accepted only as 40 hex characters: the value reaches us
+    /// from a resource URI, so anything else could escape the cache directory.
+    /// </summary>
+    private static bool IsValidSha1(string sha1) =>
+        sha1.Length == 40 && sha1.All(Uri.IsHexDigit);
+
+    private string Sha1Path(string sha1) =>
+        Path.Combine(_root, sha1.ToLowerInvariant() + ".json");
 
     private void Evict()
     {

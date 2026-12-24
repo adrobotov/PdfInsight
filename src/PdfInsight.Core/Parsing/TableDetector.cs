@@ -10,6 +10,8 @@ namespace PdfInsight.Core.Parsing;
 /// </summary>
 public static class TableDetector
 {
+    /// <summary>Minimum gap (PDF points) between words to treat them as separate columns.</summary>
+    private const double ColumnGapThreshold = 12;
     /// <summary>
     /// Detects table regions in a list of words and marks them with BlockType.TableGuess.
     /// Blocks that fall inside a detected region get their text rebuilt as a Markdown table.
@@ -21,8 +23,8 @@ public static class TableDetector
             return buildResult.Blocks;
         }
 
-        // Group words into lines first (reuse BlockBuilder logic).
-        var lines = GroupIntoLines(words);
+        // Group words into lines first (shared with the block builder).
+        var lines = LineGrouper.GroupIntoLines(words);
         if (lines.Count < 2)
         {
             return buildResult.Blocks;
@@ -35,26 +37,59 @@ public static class TableDetector
             return buildResult.Blocks;
         }
 
-        // Mark blocks that overlap with table regions and rebuild them as Markdown tables.
+        // Assign each block to the first table region that contains its centre.
+        // The reading-order pass may split one table column-wise into several
+        // blocks, so the region is rebuilt as a single Markdown table from all
+        // its words; the extra blocks inside the region are cleared to avoid duplicates.
         var updatedBlocks = new List<PdfBlock>(buildResult.Blocks);
-        for (int i = 0; i < updatedBlocks.Count; i++)
+        var regionOwner = new int[tableRegions.Count];
+        Array.Fill(regionOwner, -1);
+
+        for (var i = 0; i < updatedBlocks.Count; i++)
         {
-            var block = updatedBlocks[i];
-            if (!IsInTableRegion(block.Bbox, tableRegions))
+            for (var r = 0; r < tableRegions.Count; r++)
+            {
+                if (regionOwner[r] != -1)
+                {
+                    continue;
+                }
+
+                if (IsInTableRegion(updatedBlocks[i].Bbox, [tableRegions[r]]))
+                {
+                    regionOwner[r] = i;
+                    break;
+                }
+            }
+        }
+
+        for (var r = 0; r < tableRegions.Count; r++)
+        {
+            var owner = regionOwner[r];
+            if (owner == -1)
             {
                 continue;
             }
 
-            // Rebuild the block text as a Markdown table from the words inside its bbox.
-            var blockWords = words
-                .Where(w => IsInside(w, block.Bbox))
-                .ToList();
-            var blockLines = GroupIntoLines(blockWords);
-            var markdown = BuildMarkdownTable(blockLines);
+            var regionWords = words.Where(w => IsInside(w, tableRegions[r])).ToList();
+            var regionLines = LineGrouper.GroupIntoLines(regionWords);
+            var markdown = BuildMarkdownTable(regionLines);
 
-            updatedBlocks[i] = string.IsNullOrWhiteSpace(markdown)
-                ? block with { Type = BlockType.TableGuess }
-                : block with { Type = BlockType.TableGuess, Text = markdown };
+            updatedBlocks[owner] = string.IsNullOrWhiteSpace(markdown)
+                ? updatedBlocks[owner] with { Type = BlockType.TableGuess }
+                : updatedBlocks[owner] with { Type = BlockType.TableGuess, Text = markdown };
+
+            for (var i = 0; i < updatedBlocks.Count; i++)
+            {
+                if (i == owner || updatedBlocks[i].Type is not (BlockType.Paragraph or BlockType.Heading))
+                {
+                    continue;
+                }
+
+                if (IsInTableRegion(updatedBlocks[i].Bbox, [tableRegions[r]]))
+                {
+                    updatedBlocks[i] = updatedBlocks[i] with { Text = string.Empty };
+                }
+            }
         }
 
         return updatedBlocks;
@@ -65,14 +100,14 @@ public static class TableDetector
     /// clustering word X-positions across all lines; the first line becomes the header.
     /// Returns an empty string when there is nothing to render.
     /// </summary>
-    private static string BuildMarkdownTable(List<Line> lines)
+    private static string BuildMarkdownTable(List<TextLine> lines)
     {
         if (lines.Count == 0)
         {
             return string.Empty;
         }
 
-        var allWords = lines.SelectMany(l => l.GetWords()).ToList();
+        var allWords = lines.SelectMany(l => l.Words).ToList();
         if (allWords.Count == 0)
         {
             return string.Empty;
@@ -80,7 +115,7 @@ public static class TableDetector
 
         // Cluster words into columns by X position. A new column starts when the gap
         // from the previous column's right edge exceeds this threshold (PDF points).
-        const double columnGapThreshold = 12;
+        const double columnGapThreshold = ColumnGapThreshold;
 
         var ordered = allWords.OrderBy(w => w.X).ToList();
         var columns = new List<List<WordInfo>>();
@@ -114,7 +149,7 @@ public static class TableDetector
         foreach (var line in lines)
         {
             var cells = new string[columnCentres.Count];
-            foreach (var word in line.GetWords())
+            foreach (var word in line.Words)
             {
                 var centreX = word.X + word.Width / 2;
                 var best = 0;
@@ -177,39 +212,10 @@ public static class TableDetector
                centerY >= rect.Y && centerY <= rect.Y + rect.Height;
     }
 
-    private static List<Line> GroupIntoLines(IReadOnlyList<WordInfo> words)
-    {
-        const double baselineTolerance = 0.35;
-        
-        var ordered = words
-            .OrderByDescending(w => w.BaselineY)
-            .ThenBy(w => w.X)
-            .ToList();
-
-        var lines = new List<Line>();
-        foreach (var word in ordered)
-        {
-            var target = lines.Count == 0 ? null : lines[^1];
-            if (target is not null &&
-                Math.Abs(word.BaselineY - BaselineY(target)) <= baselineTolerance * Math.Max(Height(target), word.Height))
-            {
-                target.Add(word);
-            }
-            else
-            {
-                var line = new Line();
-                line.Add(word);
-                lines.Add(line);
-            }
-        }
-
-        return lines;
-    }
-
-    private static List<PdfRect> FindTableRegions(List<Line> lines)
+    private static List<PdfRect> FindTableRegions(List<TextLine> lines)
     {
         var regions = new List<PdfRect>();
-        var currentRegion = new List<Line>();
+        var currentRegion = new List<TextLine>();
 
         foreach (var line in lines)
         {
@@ -236,15 +242,25 @@ public static class TableDetector
         return regions;
     }
 
-    private static bool LooksLikeTableRow(Line line)
+    private static bool LooksLikeTableRow(TextLine line)
     {
-        if (line.WordCount < 3)
+        if (line.WordCount < 2)
         {
             return false;
         }
 
+        var words = line.Words;
+
+        // A two-word line can only be a table row when the words are clearly
+        // separated into two columns; a plain "Hello world" line stays prose.
+        if (words.Count == 2)
+        {
+            var columnGap = words[1].X - (words[0].X + words[0].Width);
+            var fontSize = Math.Max(words[0].FontSize, words[1].FontSize);
+            return columnGap >= Math.Max(24, 3 * fontSize);
+        }
+
         // Check if words have regular spacing (columns).
-        var words = line.GetWords();
         var gaps = new List<double>();
         for (int i = 1; i < words.Count; i++)
         {
@@ -268,22 +284,13 @@ public static class TableDetector
         var stdDev = Math.Sqrt(variance);
         var cv = stdDev / meanGap;
 
-        return cv < 0.5; // Regular spacing indicates table structure.
+        // Regular spacing alone is not enough: prose lines have evenly spaced
+        // words too. At least one gap must be wide enough to be a column,
+        // using the same threshold as the column clustering in BuildMarkdownTable.
+        return cv < 0.5 && gaps.Max() >= ColumnGapThreshold;
     }
 
-    private static double BaselineY(Line line)
-    {
-        var words = line.GetWords();
-        return words.Count == 0 ? 0 : words[0].BaselineY;
-    }
-
-    private static double Height(Line line)
-    {
-        var words = line.GetWords();
-        return words.Count == 0 ? 0 : words.Max(w => w.Top) - words.Min(w => w.Bottom);
-    }
-
-    private static PdfRect ComputeRegionBounds(List<Line> lines)
+    private static PdfRect ComputeRegionBounds(List<TextLine> lines)
     {
         if (lines.Count == 0)
         {
@@ -303,31 +310,5 @@ public static class TableDetector
         return tableRegions.Any(region =>
             centerX >= region.X && centerX <= region.X + region.Width &&
             centerY >= region.Y && centerY <= region.Y + region.Height);
-    }
-
-    private sealed class Line
-    {
-        private readonly List<WordInfo> _words = [];
-
-        public void Add(WordInfo word) => _words.Add(word);
-
-        public IReadOnlyList<WordInfo> GetWords() => _words;
-
-        public int WordCount => _words.Count;
-
-        public PdfRect Bbox
-        {
-            get
-            {
-                if (_words.Count == 0)
-                {
-                    return default;
-                }
-
-                return _words
-                    .Select(w => new PdfRect(w.X, w.Y, w.Width, w.Height))
-                    .Aggregate((a, b) => PdfRect.Union(a, b));
-            }
-        }
     }
 }

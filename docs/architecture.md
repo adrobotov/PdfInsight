@@ -12,10 +12,11 @@ PdfInsight.slnx
 │   ├── PdfInsight.McpServer/       exe — stdio-транспорт MCP
 │   └── PdfInsight.McpWeb/          web — HTTP-транспорт MCP (обёртка над McpServer)
 └── tests/
-    ├── PdfInsight.Tests/           xunit — тесты ядра (149)
+    ├── PdfInsight.Tests/           xunit — тесты ядра (235)
     ├── PdfInsight.Tests.Common/    библиотека — общие хелперы тестов
-    ├── PdfInsight.McpServer.Tests/ xunit — тесты инструментов (7)
-    └── PdfInsight.McpWeb.Tests/    xunit — тесты HTTP-хоста (11)
+    ├── PdfInsight.McpServer.Tests/ xunit — тесты инструментов (51)
+    ├── PdfInsight.McpWeb.Tests/    xunit — тесты HTTP-хоста (45)
+    └── PdfInsight.Extract.Tests/   xunit — тесты CLI extract-book (18)
 ```
 
 | Проект | Тип | Зависит от | Назначение |
@@ -58,14 +59,16 @@ builder.Services
 | Класс | Ответственность |
 |---|---|
 | `PdfTextExtractor` | Открывает PDF через PdfPig, достаёт слова с геометрическими координатами |
+| `PdfStructureExtractor` | Достаёт закладки, ссылки, аннотации и изображения (`get_document_structure`) |
 | `BlockBuilder` | Группирует слова в строки и блоки только по геометрии (без словаря) |
 | `PageRouter` | Классифицирует страницу: `Text` / `Scanned` / `Mixed` |
-| `ConfidenceScorer` | Эвристика 0..1: digit_garbage, special_chars, fragmented, overlap |
+| `ConfidenceScorer` | Эвристика 0..1: digit_garbage, special_chars, fragmented, overlap, garbled_words |
 | `PdfRenderer` | Растеризует страницу/область через внешний `pdftoppm` (Poppler) |
 | `VlmClient` | HTTP-клиент к OpenAI-совместимому `/v1/chat/completions` llama-server |
 | `TextComparer` | Токенный Левенштейн для сравнения text-layer и VLM (`diff_engines`) |
 | `FileParseCache` | Кэш результатов разбора на диске (ключ: path+mtime+size+mode+pages) |
-| `PdfParsePipeline` | Оркестрирует всё вышеперечисленное; три публичных метода = три инструмента |
+| `PdfParsePipeline` | Оркестрирует разбор, `inspect_region` и `diff_engines` |
+| `DocumentStructureService` | Точка входа `get_document_structure` (политика доступа + `PdfStructureExtractor`) |
 
 ## Поток данных
 
@@ -83,6 +86,17 @@ VLM не вызывается. Страницы с малым числом си�
 То же, плюс для `Scanned`-страниц и страниц с `low_confidence_blocks` вызываются
 `PdfRenderer` → `VlmClient`. Если VLM недоступен — тихий откат к текстовому слою.
 
+### `parse_pdf` (mode = `vlm`)
+
+```
+PDF → PdfRenderer (pdftoppm) → VlmClient → markdown
+```
+
+Текстовый слой для вычитки не используется: каждая страница рендерится целиком и
+читается моделью (`VlmPrompts.Page`), блоки и `low_confidence_blocks` пустые.
+Требует `Vlm:Enabled=true` (иначе режим отклоняется с `invalid_operation`); если
+VLM недоступен, все страницы помечаются ошибкой — отката к текстовому слою нет.
+
 ### `inspect_region`
 
 ```
@@ -93,6 +107,15 @@ PDF + bbox → PdfRenderer (pdftoppm crop) → PNG → VlmClient → markdown
 
 На каждую страницу два прохода (текстовый слой и VLM по картинке), затем
 `TextComparer.Align` → `similarity` и `verdict`.
+
+### `get_document_structure`
+
+```
+PDF → PdfStructureExtractor (PdfPig: outline, links, annotations, images) → ответ
+```
+
+VLM не вызывается; страницы для ссылок/аннотаций/изображений можно ограничить
+параметром `pages`, закладки отдаются по всему документу.
 
 ## Транспорт и сериализация
 

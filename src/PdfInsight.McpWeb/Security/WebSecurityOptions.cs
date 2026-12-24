@@ -30,6 +30,12 @@ public sealed class WebSecurityOptions
     public int HttpsPort { get; set; } = 7107;
 
     /// <summary>
+    /// When true, startup fails if the host runs in Production without
+    /// <see cref="ApiKey"/>. Guards against accidentally exposing /mcp anonymously.
+    /// </summary>
+    public bool RequireApiKey { get; set; }
+
+    /// <summary>
     /// Origins allowed for cross-origin browser clients (CORS). Empty = CORS disabled
     /// (native MCP clients such as Claude Code / Cursor do not need it). Each entry is a
     /// scheme://host[:port] without a trailing slash, or "*" to allow any origin.

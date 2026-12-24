@@ -20,6 +20,7 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
 
       - name: Install Poppler (pdftoppm)
         run: choco install poppler --no-progress
@@ -30,15 +31,18 @@ jobs:
       - name: Build
         run: dotnet build PdfInsight.slnx -c Release --no-restore
 
+      - name: Verify formatting
+        run: dotnet format whitespace PdfInsight.slnx --verify-no-changes --no-restore
+
       - name: Test
-        run: dotnet test PdfInsight.slnx -c Release --no-build --logger "trx;LogFileName=results.trx"
+        run: dotnet test PdfInsight.slnx -c Release --no-build --logger "trx;LogFileName=results.trx" --collect:"XPlat Code Coverage" --results-directory TestResults
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results-windows
-          path: '**/TestResults/*.trx'
+          path: '**/TestResults/**/*.{trx,xml}'
 
   build-and-test-linux:
     name: Build & test Linux (.NET 10)
@@ -52,6 +56,7 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+          cache: true
 
       - name: Install Poppler (pdftoppm)
         run: |
@@ -65,15 +70,30 @@ jobs:
       - name: Build
         run: dotnet build PdfInsight.slnx -c Release --no-restore
 
+      - name: Verify formatting
+        run: dotnet format whitespace PdfInsight.slnx --verify-no-changes --no-restore
+
       - name: Test
-        run: dotnet test PdfInsight.slnx -c Release --no-build --logger "trx;LogFileName=results.trx"
+        run: dotnet test PdfInsight.slnx -c Release --no-build --logger "trx;LogFileName=results.trx" --collect:"XPlat Code Coverage" --results-directory TestResults
+
+      - name: Check core coverage threshold
+        # TEST-5: PdfInsight.Core must stay above 80% line coverage; the threshold
+        # is enforced by coverlet.msbuild on the core test project.
+        run: >
+          dotnet test tests/PdfInsight.Tests -c Release --no-build
+          /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura
+          "/p:Include=[PdfInsight.Core]*" /p:Threshold=80 /p:ThresholdType=line
+          /p:ThresholdStat=total
+
+      - name: Check for vulnerable packages
+        run: dotnet list PdfInsight.slnx package --vulnerable --include-transitive
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results-linux
-          path: '**/TestResults/*.trx'
+          path: '**/TestResults/**/*.{trx,xml}'
 
   docker:
     name: Build Docker image
@@ -84,6 +104,12 @@ jobs:
 
       - name: Build web image
         run: docker build -f docker/Dockerfile.web -t pdfinsight/mcp-web:ci .
+
+      - name: Verify curl is present in the llama.cpp image
+        # healthcheck llama-cpp в docker-compose.yml опирается на curl; если его
+        # нет в образе, контейнер будет считаться нездоровым. Проверяем заранее.
+        run: |
+          docker run --rm --entrypoint sh ghcr.io/ggml-org/llama.cpp:server -c "command -v curl"
 
       - name: Smoke-test the image (parse_pdf end-to-end)
         run: |

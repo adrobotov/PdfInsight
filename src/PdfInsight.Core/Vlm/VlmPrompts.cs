@@ -23,7 +23,7 @@ public static class VlmPrompts
         "and follow the user's formatting rules. Never add commentary or invented content.";
 
     /// <summary>
-    /// Whole-page transcription: used by parse_pdf (hybrid) and diff_engines.
+    /// Whole-page transcription: used by parse_pdf (hybrid repair and 'vlm' mode) and diff_engines.
     /// </summary>
     public const string Page =
         """

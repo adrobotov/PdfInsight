@@ -35,6 +35,10 @@ docker/models/
 output/
 высшая_математика_полная.md
 
+## Coverage artifacts
+coverage.cobertura.xml
+coverage*.xml
+
 ## OS
 Thumbs.db
 Desktop.ini

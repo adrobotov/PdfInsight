@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- INF-3: single version and SourceLink settings for the whole solution. -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.405" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

@@ -44,6 +44,22 @@ public class PdfTextExtractorTests : IDisposable
     }
 
     [Fact]
+    public void Extract_range_overload_matches_explicit_page_numbers()
+    {
+        var path = MinimalPdfBuilder.WriteMultiPageToTempFile("Range page", 3);
+        _tempFiles.Add(path);
+
+        var extractor = new PdfTextExtractor();
+        var (pageCount, pages, info) = extractor.Extract(path, "2-3");
+        var (_, explicitPages, _) = extractor.Extract(path, [2, 3]);
+
+        Assert.Equal(3, pageCount);
+        Assert.Equal(3, info.PagesCount);
+        Assert.Equal(explicitPages.Select(page => page.Number), pages.Select(page => page.Number));
+        Assert.All(pages, page => Assert.True(page.Height > 0));
+    }
+
+    [Fact]
     public void Extract_returns_document_info_with_page_count()
     {
         var path = MinimalPdfBuilder.WriteToTempFile("Metadata test");

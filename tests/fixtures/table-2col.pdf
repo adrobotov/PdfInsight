@@ -1,0 +1,42 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 364 >>
+stream
+BT /F1 10 Tf 72 700 Td (City) Tj ET
+BT /F1 10 Tf 222 700 Td (Temp) Tj ET
+BT /F1 10 Tf 72 686 Td (Paris) Tj ET
+BT /F1 10 Tf 222 686 Td (21) Tj ET
+BT /F1 10 Tf 72 672 Td (Berlin) Tj ET
+BT /F1 10 Tf 222 672 Td (19) Tj ET
+BT /F1 10 Tf 72 658 Td (London) Tj ET
+BT /F1 10 Tf 222 658 Td (18) Tj ET
+BT /F1 10 Tf 72 644 Td (Madrid) Tj ET
+BT /F1 10 Tf 222 644 Td (24) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000000 00000 n 
+0000000000 00000 n 
+0000000000 00000 n 
+0000000000 00000 n 
+0000000000 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+0
+%%EOF

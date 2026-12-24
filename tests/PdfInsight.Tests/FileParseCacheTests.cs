@@ -105,6 +105,30 @@ public class FileParseCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task Expired_entry_is_not_returned_on_read_even_without_a_write()
+    {
+        var cache = new FileParseCache(new CacheOptions { Directory = _root, TtlHours = 1, MaxSizeMb = 0 });
+        var key = Key(path: "/docs/stale.pdf");
+        await cache.WriteAsync(key, "stale-body");
+
+        var cacheFile = Path.Combine(_root, key.FileName);
+        File.SetLastWriteTimeUtc(cacheFile, DateTime.UtcNow.AddHours(-2));
+
+        Assert.Null(await cache.TryReadAsync(key));
+        Assert.False(File.Exists(cacheFile));
+    }
+
+    [Fact]
+    public async Task Fresh_entry_is_returned_on_read()
+    {
+        var cache = new FileParseCache(new CacheOptions { Directory = _root, TtlHours = 1, MaxSizeMb = 0 });
+        var key = Key(path: "/docs/fresh.pdf");
+        await cache.WriteAsync(key, "fresh-body");
+
+        Assert.Equal("fresh-body", await cache.TryReadAsync(key));
+    }
+
+    [Fact]
     public async Task Oversized_cache_evicts_the_oldest_entry()
     {
         var cache = new FileParseCache(new CacheOptions { Directory = _root, MaxSizeMb = 1, TtlHours = 0 });

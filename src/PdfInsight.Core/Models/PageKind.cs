@@ -19,4 +19,13 @@ public enum BlockType
     Paragraph,
     Heading,
     TableGuess,
+
+    /// <summary>Running header at the top edge of the page.</summary>
+    Header,
+
+    /// <summary>Running footer / page number at the bottom edge of the page.</summary>
+    Footer,
+
+    /// <summary>Small-print footnote at the bottom of the page.</summary>
+    Footnote,
 }

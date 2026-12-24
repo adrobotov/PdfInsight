@@ -8,9 +8,13 @@ namespace PdfInsight.Core.Rendering;
 /// Crop rectangles are given in PDF points (origin bottom-left) and converted
 /// to the pixel coordinates pdftoppm expects (origin top-left).
 /// </summary>
-public sealed class PdfRenderer(RenderingOptions options)
+public sealed class PdfRenderer(RenderingOptions options, RenderConcurrencyLimiter? limiter = null)
 {
     private const double PointsPerInch = 72.0;
+
+    // One renderer instance may be shared by the whole application (DI singleton);
+    // the limiter bounds concurrent pdftoppm processes across all callers.
+    private readonly RenderConcurrencyLimiter _limiter = limiter ?? new RenderConcurrencyLimiter(options.MaxParallelRender);
 
     /// <summary>The options this renderer was created with (DPI, timeouts, paths).</summary>
     public RenderingOptions Options => options;
@@ -58,8 +62,16 @@ public sealed class PdfRenderer(RenderingOptions options)
 
         try
         {
-            await RunAsync(options.PopplerPath, args, options.TimeoutSeconds, cancellationToken);
-            return await File.ReadAllBytesAsync(outputFile, cancellationToken);
+            await _limiter.AcquireAsync(cancellationToken);
+            try
+            {
+                await RunAsync(options.PopplerPath, args, options.TimeoutSeconds, cancellationToken);
+                return await File.ReadAllBytesAsync(outputFile, cancellationToken);
+            }
+            finally
+            {
+                _limiter.Release();
+            }
         }
         finally
         {

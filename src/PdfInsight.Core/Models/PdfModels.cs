@@ -81,6 +81,13 @@ public sealed record ParseResult
     public IReadOnlyList<ParsedPage> Pages { get; init; } = [];
     public required ParseSummary Summary { get; init; }
     public DocumentInfo? DocumentInfo { get; init; }
+
+    /// <summary>
+    /// True when the response was compacted or paginated (see the <c>max_chars</c>
+    /// and <c>page_size</c> arguments of <c>parse_pdf</c>): <see cref="Pages"/> or some
+    /// page markdown is a subset of the full parse result.
+    /// </summary>
+    public bool Truncated { get; init; }
 }
 
 public sealed record ParseSummary
@@ -100,5 +107,10 @@ public sealed record DocumentInfo
     public string? Creator { get; init; }
     public string? Producer { get; init; }
     public int PagesCount { get; init; }
+
+    /// <summary>Detected language code (e.g. "ru", "en") or null when unknown.</summary>
     public string? Language { get; init; }
+
+    /// <summary>Detected writing system (e.g. "cyrillic", "latin") or null when unknown.</summary>
+    public string? Script { get; init; }
 }

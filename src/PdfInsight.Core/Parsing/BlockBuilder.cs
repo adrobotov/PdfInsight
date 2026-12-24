@@ -4,28 +4,24 @@ namespace PdfInsight.Core.Parsing;
 
 /// <summary>
 /// Groups loose words into lines, then lines into blocks, using geometry only
-/// (no dictionary). Reading order is top-to-bottom, left-to-right. Lines are
-/// detected by shared baseline, which is stable for glyphs with ascenders and
-/// descenders alike.
+/// (no dictionary). Reading order is top-to-bottom, left-to-right; two-column
+/// regions are read column by column. Running headers, footers and footnotes
+/// are marked with their own block types when the page height is known.
 /// </summary>
 public static class BlockBuilder
 {
-    // A word joins the current line when its baseline is within this fraction
-    // of the line height from the line's baseline.
-    private const double BaselineTolerance = 0.35;
-
     // Consecutive lines merge into one block while the vertical gap stays
     // below this multiple of the median line height.
     private const double BlockGapFactor = 1.6;
 
-    public static BlockBuildResult Build(IReadOnlyList<WordInfo> words)
+    public static BlockBuildResult Build(IReadOnlyList<WordInfo> words, double pageHeight = 0)
     {
         if (words.Count == 0)
         {
             return new BlockBuildResult([], 0, 0);
         }
 
-        var lines = GroupIntoLines(words);
+        var lines = LineGrouper.OrderForReading(words);
         var medianLineHeight = Median(lines.Select(l => l.Height));
         var medianFontSize = Median(words.Select(w => w.FontSize).Where(f => f > 0));
 
@@ -39,9 +35,11 @@ public static class BlockBuilder
             var isHeading = IsHeading(line, medianFontSize);
 
             if (current is not null && !isHeading &&
+                line.Top <= currentBottom &&
                 currentBottom - line.Top <= BlockGapFactor * medianLineHeight)
             {
-                // Extend the current block.
+                // Extend the current block. A line that sits above the previous one
+                // starts a new column, never joins it.
                 current = Merge(current, line);
             }
             else
@@ -62,42 +60,74 @@ public static class BlockBuilder
             blocks.Add(Finalise(current, index));
         }
 
+        if (pageHeight > 0)
+        {
+            blocks = ClassifyFurniture(blocks, words, pageHeight, medianFontSize);
+        }
+
         return new BlockBuildResult(blocks, medianLineHeight, medianFontSize);
     }
 
-    private static List<Line> GroupIntoLines(IReadOnlyList<WordInfo> words)
+    /// <summary>
+    /// Marks running headers, footers and footnotes by their position on the page
+    /// and font size relative to the body text. Headings and tables are left alone.
+    /// </summary>
+    private static List<PdfBlock> ClassifyFurniture(
+        List<PdfBlock> blocks,
+        IReadOnlyList<WordInfo> words,
+        double pageHeight,
+        double medianFontSize)
     {
-        var ordered = words
-            .OrderByDescending(w => w.BaselineY)
-            .ThenBy(w => w.X)
-            .ToList();
-
-        var lines = new List<Line>();
-        foreach (var word in ordered)
+        var result = new List<PdfBlock>(blocks.Count);
+        foreach (var block in blocks)
         {
-            var target = lines.Count == 0 ? null : lines[^1];
-            if (target is not null &&
-                Math.Abs(word.BaselineY - target.BaselineY) <= BaselineTolerance * Math.Max(target.Height, word.Height))
+            if (block.Type is not (BlockType.Paragraph or BlockType.Heading))
             {
-                target.Add(word);
+                result.Add(block);
+                continue;
+            }
+
+            var wordCount = block.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+            var blockWords = words
+                .Where(w => w.X + w.Width / 2 >= block.Bbox.Left && w.X + w.Width / 2 <= block.Bbox.Right &&
+                            w.Y + w.Height / 2 >= block.Bbox.Bottom && w.Y + w.Height / 2 <= block.Bbox.Top)
+                .ToList();
+            var avgFont = blockWords.Count == 0 ? medianFontSize : blockWords.Average(w => w.FontSize);
+
+            if (block.Type == BlockType.Paragraph &&
+                block.Bbox.Top >= pageHeight * 0.92 &&
+                wordCount <= 12)
+            {
+                result.Add(block with { Type = BlockType.Header });
+            }
+            else if (block.Type == BlockType.Paragraph &&
+                     block.Bbox.Bottom <= pageHeight * 0.06 &&
+                     wordCount <= 12)
+            {
+                result.Add(block with { Type = BlockType.Footer });
+            }
+            else if (block.Type == BlockType.Paragraph &&
+                     block.Bbox.Top <= pageHeight * 0.16 &&
+                     avgFont > 0 &&
+                     avgFont < medianFontSize * 0.85)
+            {
+                result.Add(block with { Type = BlockType.Footnote });
             }
             else
             {
-                var line = new Line();
-                line.Add(word);
-                lines.Add(line);
+                result.Add(block);
             }
         }
 
-        return lines;
+        return result;
     }
 
-    private static bool IsHeading(Line line, double medianFontSize) =>
+    private static bool IsHeading(TextLine line, double medianFontSize) =>
         medianFontSize > 0 &&
         line.AvgFontSize >= 1.25 * medianFontSize &&
         line.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 12;
 
-    private static PdfBlock StartBlock(Line line, BlockType type) => new()
+    private static PdfBlock StartBlock(TextLine line, BlockType type) => new()
     {
         Index = 0,
         Text = line.Text,
@@ -106,7 +136,7 @@ public static class BlockBuilder
         DigitRatio = 0,
     };
 
-    private static PdfBlock Merge(PdfBlock block, Line line)
+    private static PdfBlock Merge(PdfBlock block, TextLine line)
     {
         var bbox = PdfRect.Union(block.Bbox, line.Bbox);
         var text = block.Text + " " + line.Text;
@@ -125,40 +155,5 @@ public static class BlockBuilder
 
         var mid = sorted.Count / 2;
         return sorted.Count % 2 == 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
-    }
-
-    private sealed class Line
-    {
-        private readonly List<WordInfo> _words = [];
-
-        public void Add(WordInfo word) => _words.Add(word);
-
-        public string Text => string.Join(' ', _words.Select(w => w.Text));
-
-        public double BaselineY => _words.Count == 0 ? 0 : _words[0].BaselineY;
-
-        public double Height => _words.Count == 0 ? 0 : _words.Max(w => w.Top) - _words.Min(w => w.Bottom);
-
-        public double Bottom => _words.Count == 0 ? 0 : _words.Min(w => w.Bottom);
-
-        public double Top => _words.Count == 0 ? 0 : _words.Max(w => w.Top);
-
-        public double AvgFontSize => _words.Count == 0 ? 0 : _words.Average(w => w.FontSize);
-
-        public PdfRect Bbox
-        {
-            get
-            {
-                if (_words.Count == 0)
-                {
-                    return default;
-                }
-
-                var rect = _words
-                    .Select(w => new PdfRect(w.X, w.Y, w.Width, w.Height))
-                    .Aggregate((a, b) => PdfRect.Union(a, b));
-                return rect;
-            }
-        }
     }
 }

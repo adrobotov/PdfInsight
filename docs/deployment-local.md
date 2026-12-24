@@ -79,6 +79,16 @@ npx @modelcontextprotocol/inspector dotnet run --project src/PdfInsight.McpServe
 
 В Inspector: **Transport Type: STDIO** → **Connect** → **Tools** → `parse_pdf`.
 
+По умолчанию stdio-сервер не ограничивает доступ к файлам
+(`FileAccess:Enabled=false` в `src/PdfInsight.McpServer/appsettings.json`):
+клиент запускает процесс локально и доверяется ему. Чтобы включить политику
+доступа и для stdio, задайте:
+
+```powershell
+$env:PDFINSIGHT_FileAccess__Enabled = "true"
+$env:PDFINSIGHT_FileAccess__AllowedDirectories__0 = "D:\Projects\AI\MCPserver01"
+```
+
 ### Вариант B: HTTP (PdfInsight.McpWeb)
 
 Поднимает тот же набор инструментов по HTTP на `/mcp`. Полезно, когда нужно
@@ -110,7 +120,10 @@ dotnet run --project src/PdfInsight.McpWeb -c Debug
 >
 > **Безопасность (опционально).** Bearer-токен на `/mcp`, CORS и HTTPS-редирект
 > включаются секцией `Security` (`PDFINSIGHT_Security__*`); по умолчанию всё
-> выключено. Подробно — в [configuration.md](configuration.md).
+> выключено. Для `Production`-окружения можно включить `Security:RequireApiKey=true`,
+> чтобы сервер не стартовал без ключа. Health-эндпоинты `/health/live` (процесс жив)
+> и `/health/ready` (VLM и Poppler) открыты без токена. Подробно — в
+> [configuration.md](configuration.md).
 
 ## 3. Настройка путей
 
@@ -146,6 +159,6 @@ $env:PDFINSIGHT_Rendering__PopplerPath = "C:/msys64/ucrt64/bin/pdftoppm.exe"  # 
 $env:DOTNET_CLI_UI_LANGUAGE = "en"; dotnet test PdfInsight.slnx
 ```
 
-167 тестов (149 ядро + 7 stdio + 11 web). Тесты VLM-пути используют `FakeLlamaServer` (встроенный тест-дабл),
+349 тестов (235 ядро + 51 stdio + 45 web + 18 extract-book). Тесты VLM-пути используют `FakeLlamaServer` (встроенный тест-дабл),
 поэтому реальная модель для них не нужна. Тесты, требующие `pdftoppm`,
 автоматически пропускаются, если Poppler не найден в `PATH`.

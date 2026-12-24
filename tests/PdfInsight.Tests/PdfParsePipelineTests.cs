@@ -29,6 +29,7 @@ public class PdfParsePipelineTests : IDisposable
             new PdfRenderer(new RenderingOptions()),
             new VlmClient(new HttpClient(), vlmOptions),
             new FileParseCache(_cacheDirectory),
+            new PngCache(_cacheDirectory),
             new AllowAllFileAccessPolicy(),
             new VlmConcurrencyLimiter(pipelineOptions.MaxParallelVlm),
             Options.Create(new ScoringOptions()),
@@ -88,7 +89,7 @@ public class PdfParsePipelineTests : IDisposable
         var pipeline = CreatePipeline();
         var first = await pipeline.ParseAsync(path, "fast");
 
-        var cacheFile = Assert.Single(Directory.GetFiles(_cacheDirectory, "*.json"));
+        var cacheFile = Assert.Single(Directory.GetFiles(_cacheDirectory, "v2-*.json"));
         await File.WriteAllTextAsync(cacheFile, "{ this is not valid json");
 
         var second = await pipeline.ParseAsync(path, "fast");
@@ -111,6 +112,91 @@ public class PdfParsePipelineTests : IDisposable
     {
         await Assert.ThrowsAsync<FileNotFoundException>(
             () => CreatePipeline().ParseAsync(Path.Combine(Path.GetTempPath(), "no-such-file.pdf"), "fast"));
+    }
+
+    [Fact]
+    public async Task Inspect_region_checks_vlm_enabled_before_rendering()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Anything");
+        _tempFiles.Add(path);
+        var pipeline = TestPipeline.Create(
+            "http://127.0.0.1:1",
+            _cacheDirectory,
+            popplerPath: "definitely-not-pdftoppm",
+            vlmEnabled: false);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => pipeline.InspectRegionAsync(path, 1, null, null, null));
+
+        Assert.Contains("VLM is disabled", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("model")]
+    [InlineData("temperature")]
+    [InlineData("maxTokens")]
+    [InlineData("sendScanned")]
+    [InlineData("minTextChars")]
+    public async Task Changing_significant_setting_invalidates_cache(string setting)
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Quarterly report summary with enough characters");
+        _tempFiles.Add(path);
+
+        await TestPipeline.Create("http://127.0.0.1:1", _cacheDirectory, vlmEnabled: false)
+            .ParseAsync(path, "fast");
+        Assert.Single(Directory.GetFiles(_cacheDirectory, "v2-*.json"));
+
+        var pipeline = setting switch
+        {
+            "model" => TestPipeline.Create(
+                "http://127.0.0.1:1", _cacheDirectory,
+                vlmOptions: new VlmOptions { Enabled = false, Model = "other-model" }),
+            "temperature" => TestPipeline.Create(
+                "http://127.0.0.1:1", _cacheDirectory,
+                vlmOptions: new VlmOptions { Enabled = false, Temperature = 0.5 }),
+            "maxTokens" => TestPipeline.Create(
+                "http://127.0.0.1:1", _cacheDirectory,
+                vlmOptions: new VlmOptions { Enabled = false, MaxTokens = 1024 }),
+            "sendScanned" => TestPipeline.Create(
+                "http://127.0.0.1:1", _cacheDirectory, vlmEnabled: false,
+                pipelineOptions: new PipelineOptions { SendScannedPagesToVlm = false }),
+            "minTextChars" => TestPipeline.Create(
+                "http://127.0.0.1:1", _cacheDirectory, vlmEnabled: false,
+                routerOptions: new RouterOptions { MinTextChars = 10 }),
+            _ => throw new ArgumentOutOfRangeException(nameof(setting)),
+        };
+
+        await pipeline.ParseAsync(path, "fast");
+
+        Assert.Equal(2, Directory.GetFiles(_cacheDirectory, "v2-*.json").Length);
+    }
+
+    [Fact]
+    public async Task Same_settings_reuse_cache_across_pipeline_instances()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile("Quarterly report summary with enough characters");
+        _tempFiles.Add(path);
+
+        await TestPipeline.Create("http://127.0.0.1:1", _cacheDirectory, vlmEnabled: false)
+            .ParseAsync(path, "fast");
+        await TestPipeline.Create("http://127.0.0.1:1", _cacheDirectory, vlmEnabled: false)
+            .ParseAsync(path, "fast");
+
+        Assert.Single(Directory.GetFiles(_cacheDirectory, "v2-*.json"));
+    }
+
+    [Fact]
+    public async Task Document_info_separates_language_from_script()
+    {
+        var path = MinimalPdfBuilder.WriteToTempFile(
+            "The annual report shows that the revenue grew and the costs stayed flat across all regions");
+        _tempFiles.Add(path);
+
+        var result = await CreatePipeline().ParseAsync(path, "fast");
+
+        Assert.NotNull(result.DocumentInfo);
+        Assert.Equal("en", result.DocumentInfo!.Language);
+        Assert.Equal("latin", result.DocumentInfo.Script);
     }
 
     public void Dispose()

@@ -97,4 +97,48 @@ public class ConfidenceScorerTests
         Assert.DoesNotContain("fragmented", scored.Flags);
         Assert.Equal(1.0, scored.Confidence);
     }
+
+    [Fact]
+    public void Replacement_chars_are_flagged()
+    {
+        var scored = new ConfidenceScorer(Options).Score(Block("Invoice \uFFFD total \uFFFD due"), Clean);
+
+        Assert.Contains("replacement_chars", scored.Flags);
+        Assert.True(scored.Confidence < 1.0);
+    }
+
+    [Fact]
+    public void Control_chars_are_flagged()
+    {
+        var scored = new ConfidenceScorer(Options).Score(Block("Report\u0001body"), Clean);
+
+        Assert.Contains("replacement_chars", scored.Flags);
+    }
+
+    [Fact]
+    public void Garbled_words_are_flagged()
+    {
+        // Vowel-less clusters are typical OCR garbage.
+        var scored = new ConfidenceScorer(Options).Score(Block("bdhskf tkrnm qswxpl"), Clean);
+
+        Assert.Contains("garbled_words", scored.Flags);
+        Assert.True(scored.Confidence < 1.0);
+    }
+
+    [Fact]
+    public void Repeated_characters_are_flagged()
+    {
+        var scored = new ConfidenceScorer(Options).Score(Block("teeeeext hxereee"), Clean);
+
+        Assert.Contains("garbled_words", scored.Flags);
+    }
+
+    [Fact]
+    public void Normal_words_are_not_garbled()
+    {
+        var scored = new ConfidenceScorer(Options).Score(Block("The quarterly report summary"), Clean);
+
+        Assert.DoesNotContain("garbled_words", scored.Flags);
+        Assert.Equal(1.0, scored.Confidence);
+    }
 }

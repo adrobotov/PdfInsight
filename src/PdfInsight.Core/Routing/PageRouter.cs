@@ -14,6 +14,9 @@ public sealed class RouterOptions
 /// </summary>
 public sealed class PageRouter(RouterOptions options)
 {
+    /// <summary>The options this router was created with.</summary>
+    public RouterOptions Options => options;
+
     public PageKind Classify(string pageText, int imageCount)
     {
         var textChars = CountTextChars(pageText);

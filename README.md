@@ -12,15 +12,17 @@ MCP-сервер, который разбирает PDF и **сам сообща
 > [локальное развёртывание](docs/deployment-local.md),
 > [сетевое/контейнерное развёртывание](docs/deployment-network.md),
 > [конфигурация](docs/configuration.md),
-> [использование сервисов](docs/using-services.md).
+> [использование сервисов](docs/using-services.md),
+> [пакетные скрипты](scripts/README.md).
 
-Три инструмента:
+Четыре инструмента:
 
 | Инструмент | Что делает | Нужен VLM |
 |---|---|---|
-| `parse_pdf` | Текстовый слой, классификация страниц, скоринг блоков, `low_confidence_blocks` | нет (в режиме `fast`) |
+| `parse_pdf` | Текстовый слой, классификация страниц, скоринг блоков, `low_confidence_blocks` | нет (`fast`); да (`hybrid`, `vlm`) |
 | `inspect_region` | Рендерит область страницы и читает её через VLM | да |
 | `diff_engines` | Сравнивает текстовый слой и VLM постранично, даёт `similarity` и `verdict` | да |
+| `get_document_structure` | Закладки (outline), ссылки, аннотации и изображения документа | нет |
 
 ## Проекты решения
 
@@ -29,12 +31,13 @@ MCP-сервер, который разбирает PDF и **сам сообща
 | `src/PdfInsight.Core` | библиотека | Ядро: парсинг (PdfPig), растеризация (poppler), скоринг блоков, сравнение текста, клиент к llama-server |
 | `src/PdfInsight.McpServer` | exe (net10.0) | MCP-сервер по **stdio** (JSON-RPC) |
 | `src/PdfInsight.McpWeb` | web (net10.0) | Тот же набор инструментов по **HTTP** (streamable MCP) — удалённый доступ |
-| `tests/PdfInsight.Tests` | xunit | Тесты ядра (149) |
+| `tests/PdfInsight.Tests` | xunit | Тесты ядра (235) |
 | `tests/PdfInsight.Tests.Common` | библиотека | Общие хелперы тестов (fake llama-server, генератор PDF, конструктор пайплайна) |
-| `tests/PdfInsight.McpServer.Tests` | xunit | Тесты инструментов stdio-сервера (7) |
-| `tests/PdfInsight.McpWeb.Tests` | xunit | Тесты HTTP-хоста: DI, эндпоинт `/mcp`, безопасность и `parse_pdf` (11) |
+| `tests/PdfInsight.McpServer.Tests` | xunit | Тесты инструментов stdio-сервера (51) |
+| `tests/PdfInsight.McpWeb.Tests` | xunit | Тесты HTTP-хоста: DI, эндпоинт `/mcp`, безопасность, `parse_pdf`, загрузка и лимиты (45) |
+| `tests/PdfInsight.Extract.Tests` | xunit | Тесты CLI `extract-book` (18) |
 
-Всего **167 тестов**. Сборка решения — `PdfInsight.slnx`.
+Всего **349 тестов**. Сборка решения — `PdfInsight.slnx`.
 
 ## Быстрый старт
 
@@ -52,6 +55,11 @@ npx @modelcontextprotocol/inspector dotnet run --project src/PdfInsight.McpServe
 
 В Inspector: **Transport Type: STDIO** → **Connect** → вкладка **Tools** → `parse_pdf` →
 `path` = абсолютный путь к PDF → **Run**.
+
+В stdio-режиме доступ к файлам по умолчанию не ограничен
+(`FileAccess:Enabled=false` в `src/PdfInsight.McpServer/appsettings.json`).
+Ограничить можно через `PDFINSIGHT_FileAccess__Enabled=true` и
+`PDFINSIGHT_FileAccess__AllowedDirectories__0=...`.
 
 ## Подключение к клиенту
 
@@ -91,8 +99,8 @@ claude mcp add pdfinsight -- dotnet run --project D:/Projects/AI/MCPserver01/src
 ## Удалённый доступ: PdfInsight.McpWeb
 
 `PdfInsight.McpWeb` — это **транспортная обёртка над `PdfInsight.McpServer`**.
-Она поднимает те же три инструмента (`parse_pdf`, `inspect_region`, `diff_engines`),
-но отдаёт их не через stdio, а по **HTTP-транспорту MCP** (streamable HTTP) на
+Она поднимает те же четыре инструмента (`parse_pdf`, `inspect_region`, `diff_engines`,
+`get_document_structure`), но отдаёт их не через stdio, а по **HTTP-транспорту MCP** (streamable HTTP) на
 эндпоинте `/mcp`. Логика не дублируется: проект ссылается на сборку
 `PdfInsight.McpServer` и подключает её инструменты через
 `WithToolsFromAssembly(typeof(PdfInsight.McpServer.Tools.ParsePdfTool).Assembly)`.
@@ -147,11 +155,15 @@ opt-in настройки безопасности (секция `Security` в `
 и балансировщики. Bearer-проверка идёт до MCP-обработчика, сравнение токена —
 constant-time (`CryptographicOperations.FixedTimeEquals`).
 
-> **Доступ к файлам (важно).** По умолчанию `FileAccess:Enabled=true` и пустой
-> `AllowedDirectories`, что означает запрет чтения **всех** файлов (fail-safe).
+> **Доступ к файлам (важно, для веб-версии).** В `McpWeb` по умолчанию
+> `FileAccess:Enabled=true` и пустой `AllowedDirectories`, что означает запрет
+> чтения **всех** файлов (fail-safe).
 > Для веб-версии обязательно задайте разрешённые директории
 > (`PDFINSIGHT_FileAccess__AllowedDirectories__0=...` или в `appsettings.json`),
 > иначе `parse_pdf`/`inspect_region`/`diff_engines` вернут `Access denied`.
+> То же касается аргумента `url`: каталог скачивания (`Fetch:Directory`,
+> по умолчанию `%TEMP%\pdfinsight-fetch`) нужно добавить в
+> `FileAccess:AllowedDirectories`, иначе скачанный файл будет отклонён политикой.
 > В `docker-compose.yml` это уже настроено: папка `docker/pdfs` монтируется в
 > контейнер как `/data/pdfs` (read-only) и становится единственной разрешённой
 > директорией; путь на хосте задаётся через `PDFINSIGHT_PDF_DIR`.
@@ -234,8 +246,16 @@ docker compose -f docker/docker-compose.yml down
 { "path": "D:/docs/report.pdf", "mode": "fast", "pages": "5-20" }
 ```
 
-- `mode`: `fast` (только текстовый слой) или `hybrid` (добавляет починку через VLM).
+Вместо `path` можно передать `url` — абсолютный http(s)-адрес PDF; файл
+скачивается на сервере (лимиты и SSRF-защита в секции `Fetch`):
+
+```json
+{ "url": "https://example.com/report.pdf", "mode": "fast" }
+```
+
+- `mode`: `fast` (только текстовый слой), `hybrid` (добавляет починку через VLM) или `vlm` (каждая страница читается только моделью, без текстового слоя).
 - `pages`: `5-20`, `1,3,7` или пусто = все страницы.
+- `path` и `url` взаимно исключающие: нужен ровно один.
 
 Ответ:
 
@@ -313,7 +333,7 @@ $env:PDFINSIGHT_Rendering__Dpi = "200"
 
 ## VLM (llama-server)
 
-Для `fast`-режима VLM не нужен вообще. Для `hybrid`, `inspect_region` и `diff_engines`
+Для `fast`-режима VLM не нужен вообще. Для `hybrid`, `vlm`, `inspect_region` и `diff_engines`
 нужен llama-server с vision-моделью. Есть два способа его поднять: **Docker**
 (рекомендуется, см. раздел выше) или **нативно на Windows**.
 
@@ -386,17 +406,18 @@ dotnet run --project src/PdfInsight.McpServer 2>&1 | Select-String -Pattern "war
 ## Тесты и сборка
 
 ```powershell
-dotnet test PdfInsight.slnx                # 167 тестов в трёх проектах
+dotnet test PdfInsight.slnx                # 349 тестов в четырёх проектах
 dotnet build PdfInsight.slnx -c Release    # 0 предупреждений
 ```
 
-Тесты разбиты на три проекта под `tests/`:
+Тесты разбиты на четыре проекта под `tests/`:
 
 | Проект | Что покрывает | Ссылок |
 |---|---|---|
 | `PdfInsight.Tests` | Ядро: парсинг, скоринг, сравнение текста, кэш, пайплайн, `PdfRect`, Markdown, VLM-клиент | только `PdfInsight.Core` (через `Tests.Common`) |
-| `PdfInsight.McpServer.Tests` | Инструменты stdio-сервера: `parse_pdf`, `inspect_region`, `diff_engines` | `PdfInsight.McpServer` |
-| `PdfInsight.McpWeb.Tests` | HTTP-хост: старт DI-контейнера и эндпоинт `/mcp` (`initialize`, `tools/list`, `tools/call`) | `PdfInsight.McpWeb` |
+| `PdfInsight.McpServer.Tests` | Инструменты stdio-сервера: `parse_pdf`, `inspect_region`, `diff_engines`, `get_document_structure` | `PdfInsight.McpServer` |
+| `PdfInsight.McpWeb.Tests` | HTTP-хост: старт DI-контейнера и эндпоинт `/mcp`, безопасность, загрузка PDF, лимиты запросов | `PdfInsight.McpWeb` |
+| `PdfInsight.Extract.Tests` | CLI `extract-book`: парсер аргументов, MCP-клиент, SSE, resume, интеграция с in-memory `McpWeb` | `extract-book`, `PdfInsight.McpWeb` |
 
 `PdfInsight.Tests.Common` — обычная библиотека с общими хелперами
 (`FakeLlamaServer`, `MinimalPdfBuilder`, `TestPipeline`, `PopplerLocator`); сама

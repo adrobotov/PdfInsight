@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using PdfInsight.Tests.Support;
 
 namespace PdfInsight.McpWeb.Tests;
@@ -45,6 +47,15 @@ public class WebSecurityTests
         return factory.WithWebHostBuilder(configure);
     }
 
+    /// <summary>
+    /// Adds test settings as an in-memory configuration source on top of appsettings.json.
+    /// <c>UseSetting</c> is a host setting and gets overridden by the appsettings file
+    /// loaded in Program.cs, so tests must use ConfigureAppConfiguration to win.
+    /// </summary>
+    private static void Configure(IWebHostBuilder builder, params (string Key, string? Value)[] settings) =>
+        builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => s.Value)));
+
     /// <summary>Stateful handshake: initialize, then notifications/initialized; returns the session id.</summary>
     private static async Task<string> HandshakeAsync(HttpClient client)
     {
@@ -72,7 +83,7 @@ public class WebSecurityTests
     [Fact]
     public async Task Bearer_token_is_required_when_configured()
     {
-        using var factory = Factory(b => b.UseSetting("Security:ApiKey", "secret-token"));
+        using var factory = Factory(b => Configure(b, ("Security:ApiKey", "secret-token")));
         using var client = factory.CreateClient();
 
         // No Authorization header -> 401.
@@ -109,12 +120,69 @@ public class WebSecurityTests
     [Fact]
     public async Task Health_endpoint_stays_open_when_auth_is_enabled()
     {
-        using var factory = Factory(b => b.UseSetting("Security:ApiKey", "secret-token"));
+        using var factory = Factory(b => Configure(b, ("Security:ApiKey", "secret-token")));
         using var client = factory.CreateClient();
 
         using var response = await client.GetAsync("/health");
         // Health is not gated by the bearer middleware (200 Healthy or 503 Degraded, but never 401).
         Assert.NotEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    // -----------------------------------------------------------------------
+    // Production guard
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void Production_without_api_key_fails_start_when_required()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Production");
+            Configure(b,
+                ("Security:RequireApiKey", "true"),
+                ("Vlm:BaseUrl", "http://127.0.0.1:1"));
+        });
+
+        var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+        Assert.Contains("Security:ApiKey", ex.ToString());
+    }
+
+    [Fact]
+    public async Task Production_without_api_key_starts_when_not_required()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Production");
+            Configure(b, ("Vlm:BaseUrl", "http://127.0.0.1:1"));
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/health/live");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Production_with_api_key_requires_the_token()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Production");
+            Configure(b,
+                ("Security:RequireApiKey", "true"),
+                ("Security:ApiKey", "prod-secret"),
+                ("Vlm:BaseUrl", "http://127.0.0.1:1"));
+        });
+        using var client = factory.CreateClient();
+
+        using var anonymous = Rpc("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "x", version = "1" } });
+        using var anonymousResponse = await client.SendAsync(anonymous);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+
+        using var ok = Rpc("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "x", version = "1" } });
+        ok.Headers.TryAddWithoutValidation("Authorization", "Bearer prod-secret");
+        using var okResponse = await client.SendAsync(ok);
+        Assert.Equal(HttpStatusCode.OK, okResponse.StatusCode);
     }
 
     // -----------------------------------------------------------------------
@@ -124,7 +192,7 @@ public class WebSecurityTests
     [Fact]
     public async Task Cors_allows_configured_origin()
     {
-        using var factory = Factory(b => b.UseSetting("Security:AllowedCorsOrigins:0", "https://example.test"));
+        using var factory = Factory(b => Configure(b, ("Security:AllowedCorsOrigins:0", "https://example.test")));
         using var client = factory.CreateClient();
 
         using var request = Rpc("initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "x", version = "1" } });
@@ -152,12 +220,10 @@ public class WebSecurityTests
             var pdfPath = Path.Combine(allowedDir, "smoke.pdf");
             File.WriteAllBytes(pdfPath, MinimalPdfBuilder.Build("PdfInsight smoke test OK"));
 
-            using var factory = Factory(b =>
-            {
-                b.UseSetting("FileAccess:Enabled", "true");
-                b.UseSetting("FileAccess:AllowedDirectories:0", allowedDir);
-                b.UseSetting("Vlm:BaseUrl", "http://127.0.0.1:1"); // unused in fast mode
-            });
+            using var factory = Factory(b => Configure(b,
+                ("FileAccess:Enabled", "true"),
+                ("FileAccess:AllowedDirectories:0", allowedDir),
+                ("Vlm:BaseUrl", "http://127.0.0.1:1"))); // unused in fast mode
             using var client = factory.CreateClient();
 
             var sessionId = await HandshakeAsync(client);
@@ -183,12 +249,10 @@ public class WebSecurityTests
         Directory.CreateDirectory(allowedDir);
         try
         {
-            using var factory = Factory(b =>
-            {
-                b.UseSetting("FileAccess:Enabled", "true");
-                b.UseSetting("FileAccess:AllowedDirectories:0", allowedDir);
-                b.UseSetting("Vlm:BaseUrl", "http://127.0.0.1:1");
-            });
+            using var factory = Factory(b => Configure(b,
+                ("FileAccess:Enabled", "true"),
+                ("FileAccess:AllowedDirectories:0", allowedDir),
+                ("Vlm:BaseUrl", "http://127.0.0.1:1")));
             using var client = factory.CreateClient();
             var sessionId = await HandshakeAsync(client);
 

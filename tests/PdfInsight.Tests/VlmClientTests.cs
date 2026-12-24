@@ -56,6 +56,21 @@ public class VlmClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Is_available_gives_up_after_health_timeout()
+    {
+        _server.ResponseDelay = TimeSpan.FromSeconds(3);
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions { BaseUrl = _server.BaseUrl, TimeoutSeconds = 600, HealthTimeoutSeconds = 1 });
+
+        var probe = client.IsAvailableAsync();
+        var completed = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(5)));
+
+        Assert.Same(probe, completed);
+        Assert.False(await probe);
+    }
+
+    [Fact]
     public async Task Extract_returns_the_assistant_message()
     {
         _server.Reply = "Recovered text from the scan.";
@@ -135,6 +150,78 @@ public class VlmClientTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<VlmUnavailableException>(() => client.ExtractAsync([1], "x"));
         Assert.Equal(1, _server.Completions);
+    }
+
+    [Fact]
+    public async Task Extract_retries_with_exponential_backoff()
+    {
+        // All attempts return 503; the client must space them exponentially
+        // (50 ms + 100 ms = 150 ms minimum, jitter only adds).
+        _server.CompletionStatusSequence = new Queue<int>([503, 503, 503]);
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions
+            {
+                BaseUrl = _server.BaseUrl,
+                MaxAttempts = 3,
+                RetryDelayMs = 50,
+                RetryMaxDelayMs = 1000,
+            });
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAsync<VlmUnavailableException>(() => client.ExtractAsync([1], "x"));
+        watch.Stop();
+
+        Assert.True(
+            watch.ElapsedMilliseconds >= 150,
+            $"expected backoff >= 150 ms, got {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(3, _server.Completions);
+    }
+
+    [Fact]
+    public async Task Extract_honors_retry_after_header()
+    {
+        // A 503 with Retry-After: 1 must be waited out even though RetryDelayMs is 0.
+        _server.Reply = "recovered";
+        _server.CompletionStatusSequence = new Queue<int>([503, 200]);
+        _server.RetryAfterSeconds = 1;
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions
+            {
+                BaseUrl = _server.BaseUrl,
+                MaxAttempts = 3,
+                RetryDelayMs = 0,
+                RetryMaxDelayMs = 5000,
+            });
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = await client.ExtractAsync([1], "x");
+        watch.Stop();
+
+        Assert.Equal("recovered", result);
+        Assert.True(
+            watch.ElapsedMilliseconds >= 900,
+            $"expected Retry-After wait >= 900 ms, got {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public async Task Extract_fails_when_finish_reason_is_length()
+    {
+        // finish_reason=length means the answer was cut off by max_tokens; returning it
+        // as a complete page would silently corrupt the result.
+        _server.FinishReason = "length";
+
+        var client = new VlmClient(
+            new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
+            new VlmOptions { BaseUrl = _server.BaseUrl, MaxTokens = 64 });
+
+        var ex = await Assert.ThrowsAsync<VlmUnavailableException>(() => client.ExtractAsync([1], "x"));
+
+        Assert.Contains("max_tokens", ex.Message);
+        Assert.Equal(1, _server.Completions); // a truncated answer is not retried
     }
 
     [Fact]

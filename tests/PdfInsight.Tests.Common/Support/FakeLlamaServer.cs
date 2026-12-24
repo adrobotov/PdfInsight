@@ -45,6 +45,18 @@ public sealed class FakeLlamaServer : IAsyncDisposable
     /// <summary>When positive, every response is delayed by this long before being sent.</summary>
     public TimeSpan ResponseDelay { get; set; } = TimeSpan.Zero;
 
+    /// <summary>Value of the <c>finish_reason</c> field in the assistant response.</summary>
+    public string FinishReason { get; set; } = "stop";
+
+    /// <summary>
+    /// When set, every completion carries this token logprob in
+    /// <c>choices[0].logprobs.content</c> (CORE-15). Null omits logprobs.
+    /// </summary>
+    public double? Logprob { get; set; }
+
+    /// <summary>When set, non-200 chat-completion responses carry this <c>Retry-After</c> seconds value.</summary>
+    public int? RetryAfterSeconds { get; set; }
+
     /// <summary>Number of chat-completion requests served.</summary>
     public int Completions { get; private set; }
 
@@ -117,14 +129,31 @@ public sealed class FakeLlamaServer : IAsyncDisposable
                 if (status is int statusCode && statusCode != 200)
                 {
                     response.StatusCode = statusCode;
+                    if (RetryAfterSeconds is int retryAfter)
+                    {
+                        response.Headers["Retry-After"] = retryAfter.ToString();
+                    }
+
                     await WriteAsync(response, "{\"error\":\"injected\"}");
                     return;
                 }
 
-                var payload =
-                    "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":" +
+                var choice =
+                    "{\"message\":{\"role\":\"assistant\",\"content\":" +
                     System.Text.Json.JsonSerializer.Serialize(Reply) +
-                    "}}]}";
+                    "},\"finish_reason\":" + System.Text.Json.JsonSerializer.Serialize(FinishReason);
+
+                if (Logprob is double logprob)
+                {
+                    choice += ",\"logprobs\":{\"content\":[{\"token\":\"" +
+                        System.Text.Json.JsonSerializer.Serialize(Reply) +
+                        "\",\"logprob\":" +
+                        logprob.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                        "}]}";
+                }
+
+                choice += "}";
+                var payload = "{\"choices\":[" + choice + "]}";
                 await WriteAsync(response, payload);
                 return;
             }

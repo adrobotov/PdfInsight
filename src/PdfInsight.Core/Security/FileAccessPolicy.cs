@@ -34,6 +34,12 @@ public sealed class FileAccessOptions
 /// </summary>
 public sealed class DirectoryRestrictionFileAccessPolicy : IFileAccessPolicy
 {
+    // Windows paths are case-insensitive; Unix paths are case-sensitive. Comparing
+    // case-insensitively everywhere would let "/DATA/pdfs" match "/data/pdfs" on Linux.
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+
     private readonly FileAccessOptions _options;
 
     public DirectoryRestrictionFileAccessPolicy(IOptions<FileAccessOptions> options)
@@ -55,25 +61,74 @@ public sealed class DirectoryRestrictionFileAccessPolicy : IFileAccessPolicy
             throw new UnauthorizedAccessException("File access policy is enabled but no allowed directories are configured.");
         }
 
-        var fullPath = Path.GetFullPath(path);
+        var fullPath = ResolveRealPath(Path.GetFullPath(path));
 
         foreach (var allowedDir in _options.AllowedDirectories)
         {
-            var allowedPath = Path.GetFullPath(allowedDir);
-            
+            var allowedPath = ResolveRealPath(Path.GetFullPath(allowedDir));
+
             // Check if the file path starts with one of the allowed directories.
             // Must compare with trailing separator to prevent prefix bypass (e.g., /allowed vs /allowed-evil).
             var separator = Path.DirectorySeparatorChar;
             var allowedWithSeparator = allowedPath.EndsWith(separator) ? allowedPath : allowedPath + separator;
-            
-            if (fullPath.StartsWith(allowedWithSeparator, StringComparison.OrdinalIgnoreCase) ||
-                fullPath.Equals(allowedPath, StringComparison.OrdinalIgnoreCase))
+
+            if (fullPath.StartsWith(allowedWithSeparator, PathComparison) ||
+                fullPath.Equals(allowedPath, PathComparison))
             {
                 return;
             }
         }
 
         throw new UnauthorizedAccessException($"Access to '{path}' is denied by file access policy. Allowed directories: {string.Join(", ", _options.AllowedDirectories)}");
+    }
+
+    /// <summary>
+    /// Resolves symbolic links and reparse points along the path. A link inside an
+    /// allowed directory must not grant access to a target outside it, and an allowed
+    /// directory that is itself a link must be compared by its real location.
+    /// Non-existent paths are resolved component-wise so their existing ancestors are
+    /// still checked.
+    /// </summary>
+    private static string ResolveRealPath(string fullPath)
+    {
+        try
+        {
+            FileSystemInfo? target = null;
+            if (Directory.Exists(fullPath))
+            {
+                target = Directory.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            }
+            else if (File.Exists(fullPath))
+            {
+                target = File.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            }
+
+            if (target is not null)
+            {
+                return ResolveRealPath(Path.GetFullPath(target.FullName));
+            }
+
+            // The final component is not a link, but an ancestor directory may be.
+            var parent = Path.GetDirectoryName(fullPath);
+            if (string.IsNullOrEmpty(parent) || parent.Equals(fullPath, StringComparison.Ordinal))
+            {
+                return fullPath;
+            }
+
+            var resolvedParent = ResolveRealPath(parent);
+            var name = Path.GetFileName(fullPath);
+            return name.Length == 0
+                ? resolvedParent
+                : Path.GetFullPath(Path.Combine(resolvedParent, name));
+        }
+        catch (IOException)
+        {
+            return fullPath;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return fullPath;
+        }
     }
 }
 
