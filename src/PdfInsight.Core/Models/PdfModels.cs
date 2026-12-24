@@ -95,6 +95,18 @@ public sealed record ParseSummary
     public int PagesOk { get; init; }
     public int PagesRepaired { get; init; }
     public int PagesFailed { get; init; }
+
+    /// <summary>Total input tokens sent to VLM (when available).</summary>
+    public long? VlmInputTokens { get; init; }
+
+    /// <summary>Total output tokens received from VLM (when available).</summary>
+    public long? VlmOutputTokens { get; init; }
+
+    /// <summary>Total time spent on VLM calls in milliseconds (when available).</summary>
+    public long? VlmTimeMs { get; init; }
+
+    /// <summary>Number of pages that were sent to VLM.</summary>
+    public int? VlmPagesProcessed { get; init; }
 }
 
 /// <summary>Document-level metadata extracted from PDF metadata and page content.</summary>

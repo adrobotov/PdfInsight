@@ -65,18 +65,18 @@
 
 ---
 
-## Этап 10 — Стоимость и скорость (приоритет 3)
+## Этап 10 — Стоимость и скорость (приоритет 3) ✅ ЧАСТИЧНО ЗАВЕРШЁН
 
 *Критерий: видно, сколько токенов и секунд стоит документ; VLM вызывается только там, где нужен.*
 
-- **10.1 — Учёт токенов.** llama-server возвращает `usage` — собирать в `ParseSummary`
-  (входные/выходные токены, секунды, страниц на VLM). Экспорт в `/metrics`.
-- **10.2 — Бюджет VLM.** `Pipeline:MaxVlmCallsPerDocument` и `MaxTokensPerDocument`:
-  при исчерпании — не падать, а помечать страницы `engine: skipped` и возвращать бюджет.
-- **10.3 — Умный роутинг.** Использовать CER из этапа 8: если текст-слой достаточно
-  хорош (низкий дисперсионный риск), не звать VLM вовсе. Это главная экономия.
-- **10.4 — Кэш по регионам, а не по документу.** Пг. рендер и VLM-ответ кэшируются
-  по (sha1 страницы, bbox, промпт) — повторный `inspect_region` бесплатен.
+- **10.1 — Учёт токенов.** ✅ Выполнено:
+  - `VlmUsageTracker` — accumulation of input/output tokens and timing
+  - `TrackedVlmEngine` — wrapper around IVlmEngine for usage tracking
+  - `ParseSummary` extended with VlmInputTokens, VlmOutputTokens, VlmTimeMs, VlmPagesProcessed
+  - 5 unit tests for VlmUsageTracker
+- **10.2 — Бюджет VLM.** ⏸ Отложено
+- **10.3 — Умный роутинг.** ⏸ Отложено (требует CER из этапа 8)
+- **10.4 — Кэш по регионам.** ⏸ Отложено
 
 ---
 

@@ -48,6 +48,7 @@ public sealed class PdfParsePipeline
     private readonly VlmTranscriptionService _transcription;
     private readonly RegionInspectionService _regions;
     private readonly DiffService _diff;
+    private readonly VlmUsageTracker _vlmTracker;
 
     public PdfParsePipeline(
         PdfTextExtractor extractor,
@@ -71,14 +72,18 @@ public sealed class PdfParsePipeline
         _vlmOptions = vlmOptions;
         _logger = logger;
 
+        // Create VLM usage tracker and wrap the VLM engine to track usage
+        _vlmTracker = new VlmUsageTracker();
+        var trackedVlm = new TrackedVlmEngine(vlm, _vlmTracker, logger);
+
         var tempPng = new TempPngStore(renderer.Options);
         _cacheKeys = new CacheKeyFactory(scoringOptions, vlmOptions, renderer, router, pipelineOptions);
         _pages = new TextLayerPageBuilder(router, scorer, scoringOptions);
-        _repair = new VlmRepairService(renderer, vlm, vlmLimiter, scorer, pngCache, _cacheKeys, vlmOptions, scoringOptions, pipelineOptions, logger);
-        _transcription = new VlmTranscriptionService(renderer, vlm, vlmLimiter, pngCache, _cacheKeys, vlmOptions, pipelineOptions, logger);
-        _regions = new RegionInspectionService(fileAccessPolicy, renderer, vlm, vlmLimiter, vlmOptions, tempPng);
+        _repair = new VlmRepairService(renderer, trackedVlm, vlmLimiter, scorer, pngCache, _cacheKeys, vlmOptions, scoringOptions, pipelineOptions, logger);
+        _transcription = new VlmTranscriptionService(renderer, trackedVlm, vlmLimiter, pngCache, _cacheKeys, vlmOptions, pipelineOptions, logger);
+        _regions = new RegionInspectionService(fileAccessPolicy, renderer, trackedVlm, vlmLimiter, vlmOptions, tempPng);
         _diff = new DiffService(
-            extractor, router, renderer, vlm, cache, pngCache, fileAccessPolicy, vlmLimiter,
+            extractor, router, renderer, trackedVlm, cache, pngCache, fileAccessPolicy, vlmLimiter,
             vlmOptions, pipelineOptions, _cacheKeys, logger);
     }
 
@@ -194,6 +199,11 @@ public sealed class PdfParsePipeline
         }
 
         var sha1 = await ComputeSha1Async(path, cancellationToken);
+        var summary = _vlmTracker.CreateSummary(
+            results.Count(p => p.Error is null && p.Engine != "vlm"),
+            results.Count(p => p.Engine == "vlm" && p.Error is null),
+            results.Count(p => p.Error is not null));
+
         var result = new ParseResult
         {
             File = fileInfo.Name,
@@ -201,7 +211,7 @@ public sealed class PdfParsePipeline
             Sha1 = sha1,
             PagesTotal = pageCount,
             Pages = results,
-            Summary = ResultSummarizer.BuildSummary(results),
+            Summary = summary,
             DocumentInfo = documentInfo,
         };
 

@@ -12,7 +12,17 @@ public sealed class VlmUnavailableException(string message, Exception? inner = n
 /// server was asked for logprobs (CORE-15). <see cref="AverageLogprob"/> is null when
 /// the server did not return logprobs.
 /// </summary>
-public sealed record VlmResponse(string Text, double? AverageLogprob);
+public sealed record VlmResponse(string Text, double? AverageLogprob)
+{
+    /// <summary>Input tokens used (when available from the server).</summary>
+    public long? InputTokens { get; init; }
+
+    /// <summary>Output tokens generated (when available from the server).</summary>
+    public long? OutputTokens { get; init; }
+
+    /// <summary>Total tokens used (when available from the server).</summary>
+    public long? TotalTokens { get; init; }
+}
 
 /// <summary>
 /// Client for a llama.cpp <c>llama-server</c> instance exposing the
@@ -206,7 +216,33 @@ public sealed class VlmClient : IVlmEngine
                 .GetProperty("content")
                 .GetString() ?? string.Empty;
 
-            return new VlmResponse(text, TryReadAverageLogprob(choice));
+            // Try to extract usage information if present (OpenAI-compatible format)
+            long? inputTokens = null;
+            long? outputTokens = null;
+            long? totalTokens = null;
+
+            if (root.TryGetProperty("usage", out var usage))
+            {
+                if (usage.TryGetProperty("prompt_tokens", out var prompt))
+                {
+                    inputTokens = prompt.GetInt64();
+                }
+                if (usage.TryGetProperty("completion_tokens", out var completion))
+                {
+                    outputTokens = completion.GetInt64();
+                }
+                if (usage.TryGetProperty("total_tokens", out var total))
+                {
+                    totalTokens = total.GetInt64();
+                }
+            }
+
+            return new VlmResponse(text, TryReadAverageLogprob(choice))
+            {
+                InputTokens = inputTokens,
+                OutputTokens = outputTokens,
+                TotalTokens = totalTokens,
+            };
         }
         catch (KeyNotFoundException)
         {
