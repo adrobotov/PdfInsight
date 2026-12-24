@@ -80,7 +80,7 @@ jobs:
           -pv "${GITHUB_REF_NAME#v}"
           -ps PdfInsight
           -nsb "https://github.com/${{ github.repository }}"
-          -o sbom
+          -m sbom
 
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
