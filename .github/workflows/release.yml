@@ -72,15 +72,16 @@ jobs:
         run: dotnet publish src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj -c Release -o publish
 
       - name: Generate SBOM
-        run: >
-          sbom-tool generate
-          -b publish
-          -bc .
-          -pn PdfInsight
-          -pv "${GITHUB_REF_NAME#v}"
-          -ps PdfInsight
-          -nsb "https://github.com/${{ github.repository }}"
-          -m sbom
+        run: |
+          mkdir -p sbom
+          sbom-tool generate \
+            -b publish \
+            -bc . \
+            -pn PdfInsight \
+            -pv "${GITHUB_REF_NAME#v}" \
+            -ps PdfInsight \
+            -nsb "https://github.com/${{ github.repository }}" \
+            -m sbom
 
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
