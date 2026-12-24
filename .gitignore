@@ -1,55 +1,19 @@
-## .NET build artifacts
-bin/
-obj/
-*.user
-*.suo
-*.userosscache
-*.sln.docstates
-TestResults/
+# Тестовые данные генерируются скриптами
+input/*.pdf
+input/*.png
+input/*.md
+!input/smoke-sample.pdf
+!input/README*.md
 
-## IDE
-.vs/
-*.vspscc
-*.vssscc
-.builds
-*.pidb
-*.svclog
-*.scc
-*.cache
-*.log
-*.tmp
-*.temp
+# Артефакты сборки
+docker-build.log
+docker-compose-up.log
 
-## Python
+# Python
 __pycache__/
 *.pyc
+*.pyo
 
-## Node (for npx MCP inspector)
-node_modules/
-
-## Docker local config (пути к моделям) — example остаётся в репозитории
-docker/.env
-docker/models/
-
-## Выходные артефакты (результаты извлечения книг через PdfInsight)
-output/
-высшая_математика_полная.md
-
-## Coverage artifacts
-coverage.cobertura.xml
-coverage*.xml
-
-## OS
-Thumbs.db
-Desktop.ini
-.DS_Store
-
-## PDF test artifacts (keep sample.pdf tracked if needed, but parsed output is junk)
-parsed_pages/
-parsed_*.json
-parse_result.json
-full_*.txt
-pdf_*.txt
-pdf_*.md
-preview_*.txt
-tools_list.json
+# Временные файлы
+*.tmp
+*.temp

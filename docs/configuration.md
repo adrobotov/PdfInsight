@@ -35,7 +35,7 @@ $env:PDFINSIGHT_Vlm__BaseUrl = "http://127.0.0.1:8080"
   "Vlm": {
     "Enabled": true,
     "BaseUrl": "http://127.0.0.1:8080",
-    "Model": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "Model": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",  // или "qwen4:latest" для Ollama
     "Temperature": 0.1,
     "MaxTokens": 2048,
     "TimeoutSeconds": 600,

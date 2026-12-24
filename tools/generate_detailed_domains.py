@@ -626,19 +626,6 @@ def create_tourism_detailed():
     
     img.save(os.path.join(OUTPUT_DIR, "tourism_detailed.pdf"), save_all=True)
     print("tourism_detailed.pdf created")
-    print("Генерация детализированных PDF по сферам деятельности...")
-    create_sport_detailed()
-    create_tech_detailed()
-    create_science_detailed()
-    create_business_detailed()
-    create_medical_detailed()
-    create_legal_detailed()
-    create_education_detailed()
-    create_social_media_detailed()
-    create_tourism_detailed()
-    
-    print(f"\nВсе файлы сохранены в: {OUTPUT_DIR}")
-    print(f"Создано individual PDF: 9 файлов")
 
 if __name__ == "__main__":
     main()

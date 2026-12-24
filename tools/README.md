@@ -1,34 +1,59 @@
-# PdfInsight — вспомогательные утилиты
+# Скрипты для генерации тестовых данных
 
-Скрипты в этой папке дополняют основной проект PdfInsight (.NET MCP-сервер).
-Они нужны для альтернативных путей OCR и разовой обработки книг.
+Эти скрипты создают тестовые PDF файлы в папке `input/` для тестирования OCR.
 
-## Python-утилиты OCR
+## Быстрый старт
 
-Альтернативный путь распознавания через **Ollama** vision-модель (в отличие от
-основного проекта, который использует llama-server). Требуют установленный
-`pdftoppm` (Poppler) и запущенный Ollama с vision-моделью.
-
-| Скрипт | Назначение |
-| --- | --- |
-| `pdf_ai_ocr.py` | Постраничный OCR: рендер страниц PDF в PNG, отправка в Ollama vision-модель, сборка единого Markdown-файла. |
-| `pdf_to_latex_ocr.py` | То же, но собирает единый LaTeX-документ с сохранением форматирования. |
-| `fix_latex.py` | Постобработка LaTeX: исправление типичных ошибок из вывода AI OCR. |
-
-Пример:
-
-```bash
-python tools/pdf_ai_ocr.py input.pdf output.md --model qwen4:latest --dpi 150 --concurrency 2
-python tools/fix_latex.py output.tex
+```powershell
+# Сгенерировать все тестовые данные
+python tools/generate_all_fixtures.py
 ```
 
-Переменная окружения `OLLAMA_URL` (по умолчанию `http://127.0.0.1:11434`) задаёт
-адрес Ollama.
+## Отдельные скрипты
 
-## Скрипты сборки и запуска
+### Генерация тестовых изображений
+```powershell
+python tools/generate_test_images.py
+```
+Создаёт PNG изображения с текстом, таблицами, формулами.
 
-| Скрипт | Назначение |
-| --- | --- |
-| `build-llama-cuda.bat` | Сборка llama.cpp с поддержкой CUDA (Windows). |
-| `start-vlm.bat` | Запуск llama-server с vision-моделью (Windows). |
-| `extract-book.ps1` / `extract-book/` | Пайплайн извлечения книги через PdfInsight. |
+### Генерация детализированных PDF по сферам
+```powershell
+python tools/generate_detailed_domains.py
+```
+Создаёт 9 PDF файлов: sport, tech, science, business, medical, legal, education, social_media, tourism.
+
+### Генерация тестовых PDF (таблицы, формулы, текст)
+```powershell
+python tools/generate_test_pdfs.py
+```
+Создаёт: table.pdf, formula.pdf, furniture.pdf, scanned-like.pdf, single-column.pdf, two-column.pdf.
+
+### Комбинирование PDF
+```powershell
+python tools/combine_to_pdf.py
+python tools/combine_detailed_domains.py
+```
+Объединяет несколько PDF в один документ.
+
+## Использование сгенерированных файлов
+
+После генерации все PDF файлы будут в папке `input/`. Их можно использовать:
+
+```powershell
+# Через MCP сервер
+python tools/pdf_ai_ocr.py "input/sport_detailed.pdf" "output/sport.md" --model qwen4:latest
+
+# Или через парсер
+dotnet run --project src/PdfInsight.McpServer
+```
+
+## Зависимости
+
+- Python 3.8+
+- Pillow (PIL)
+- pypdf (для комбинирования PDF)
+
+```powershell
+pip install Pillow pypdf
+```
