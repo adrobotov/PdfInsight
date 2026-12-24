@@ -3,6 +3,12 @@ namespace PdfInsight.Core.Vlm;
 public sealed class VlmOptions
 {
     /// <summary>
+    /// VLM backend provider: "llama-server" (default) or "ollama".
+    /// Determines which engine implementation to use.
+    /// </summary>
+    public string Provider { get; set; } = "llama-server";
+
+    /// <summary>
     /// Base URL of the llama-server instance (OpenAI-compatible API).
     /// Overridable via appsettings.json ("Vlm:BaseUrl") or the PDFINSIGHT_Vlm__BaseUrl
     /// environment variable; the appsettings value takes precedence over this default.

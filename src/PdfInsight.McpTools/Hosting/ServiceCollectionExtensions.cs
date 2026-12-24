@@ -172,9 +172,32 @@ public static class ServiceCollectionExtensions
             // Timeout is owned by VlmClient itself (from Vlm:TimeoutSeconds).
         });
 
+        // Register Ollama HTTP client (different base URL pattern).
+        services.AddHttpClient<OllamaVlmEngine>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<VlmOptions>>().Value;
+            // Ollama typically runs on port 11434, but allow configuration via BaseUrl.
+            var baseUrl = options.Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase)
+                ? options.BaseUrl  // Use configured BaseUrl for Ollama
+                : "http://127.0.0.1:11434";  // Default Ollama port
+            client.BaseAddress = new Uri(baseUrl);
+        });
+
         // SRV-7: the pipeline depends on the abstraction, so an alternative VLM
         // backend can replace VlmClient without touching the services.
-        services.AddSingleton<IVlmEngine>(sp => sp.GetRequiredService<VlmClient>());
+        // Select provider based on configuration.
+        services.AddSingleton<IVlmEngine>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<VlmOptions>>().Value;
+            
+            if (options.Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase))
+            {
+                return sp.GetRequiredService<OllamaVlmEngine>();
+            }
+            
+            // Default: llama-server
+            return sp.GetRequiredService<VlmClient>();
+        });
 
         // Register a global VLM concurrency limiter shared across all pipeline operations.
         services.AddSingleton(sp =>
