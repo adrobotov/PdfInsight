@@ -33,6 +33,7 @@
   <ItemGroup>
     <Content Include="..\fixtures\**\*.pdf" Link="fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\fixtures\golden\*.md" LinkBase="fixtures\golden" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\fixtures\golden\*.txt" LinkBase="fixtures\golden" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
