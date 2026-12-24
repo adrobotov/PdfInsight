@@ -11,7 +11,7 @@ namespace PdfInsight.McpTools;
 /// failures readable: an unhandled exception would reach the client as the opaque
 /// "An error occurred invoking '&lt;tool&gt;'" message instead of the real cause.
 /// </summary>
-internal static class ToolResult
+public static class ToolResult
 {
     /// <summary>URI of the cached parse result resource.</summary>
     public static string CachedResultUri(string sha1) => $"pdfinsight://cached/{sha1}";

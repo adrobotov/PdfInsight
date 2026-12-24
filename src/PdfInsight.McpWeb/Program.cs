@@ -15,6 +15,7 @@ using PdfInsight.McpWeb.Mcp;
 using PdfInsight.McpWeb.Observability;
 using PdfInsight.McpWeb.Security;
 using PdfInsight.McpWeb.Uploads;
+using PdfInsight.McpWeb.Jobs;
 
 // PdfInsight.McpWeb — транспортная обёртка над PdfInsight.McpServer.
 //
@@ -68,6 +69,11 @@ builder.Services.AddPdfInsightCore(configuration);
 // 2a. WEB-7: HTTP upload of PDFs into a temporary store (bounded by size and TTL).
 builder.Services.Configure<UploadOptions>(configuration.GetSection(UploadOptions.SectionName));
 builder.Services.AddSingleton<UploadStore>();
+
+// 2b. Asynchronous job processing for large documents (stage 9).
+builder.Services.Configure<JobStoreOptions>(configuration.GetSection(JobStoreOptions.SectionName));
+builder.Services.AddSingleton<IJobStore, InMemoryJobStore>();
+builder.Services.AddSingleton<JobService>();
 
 // Configure HTTP-specific limits to prevent DoS. The body must fit the largest
 // allowed upload plus multipart overhead (WEB-8: single source, UploadOptions).
