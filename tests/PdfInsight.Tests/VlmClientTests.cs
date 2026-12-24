@@ -58,13 +58,17 @@ public class VlmClientTests : IAsyncLifetime
     [Fact]
     public async Task Is_available_gives_up_after_health_timeout()
     {
-        _server.ResponseDelay = TimeSpan.FromSeconds(3);
+        // Wide margins on purpose: under a loaded CI runner the timer-queue can
+        // delay the probe's deadline by seconds. The server delay must stay far
+        // above the health timeout, and the outer guard far above both, so the
+        // outcome does not depend on timer precision.
+        _server.ResponseDelay = TimeSpan.FromSeconds(20);
         var client = new VlmClient(
             new HttpClient { BaseAddress = new Uri(_server.BaseUrl) },
             new VlmOptions { BaseUrl = _server.BaseUrl, TimeoutSeconds = 600, HealthTimeoutSeconds = 1 });
 
         var probe = client.IsAvailableAsync();
-        var completed = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(5)));
+        var completed = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(8)));
 
         Assert.Same(probe, completed);
         Assert.False(await probe);
