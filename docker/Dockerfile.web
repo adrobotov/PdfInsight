@@ -16,7 +16,7 @@ WORKDIR /src
 # Копируем только манифесты проектов и восстанавливаем зависимости — слой
 # кэшируется и не пересобирается, пока не меняются .csproj.
 COPY src/PdfInsight.Core/PdfInsight.Core.csproj src/PdfInsight.Core/
-COPY src/PdfInsight.McpServer/PdfInsight.McpServer.csproj src/PdfInsight.McpServer/
+COPY src/PdfInsight.McpTools/PdfInsight.McpTools.csproj src/PdfInsight.McpTools/
 COPY src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj src/PdfInsight.McpWeb/
 RUN dotnet restore src/PdfInsight.McpWeb/PdfInsight.McpWeb.csproj
 
