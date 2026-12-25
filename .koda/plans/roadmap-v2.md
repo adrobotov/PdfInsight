@@ -116,7 +116,11 @@
   - `VlmOptions.Provider` — выбор бэкенда через конфигурацию ("llama-server" или "ollama")
   - DI регистрация с выбором провайдера
   - 4 unit tests for OllamaVlmEngine
-- **12.2 — Структурированный вывод.** ⏸ Отложено
+- **12.2 — Структурированный вывод.** ✅ Выполнено:
+  - `StructuredOutputSchema` — schema definition for structured extraction (text, table, form, key_value)
+  - `StructuredVlmResponse` — parsed response container
+  - `StructuredOutputService` — schema-driven parsing of VLM output
+  - 6 unit tests for StructuredOutputService
 - **12.3 — Экспорт.** ⏸ Отложено
 - **12.4 — Батч-режим каталогом.** ⏸ Отложено
 
