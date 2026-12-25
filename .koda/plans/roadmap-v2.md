@@ -127,7 +127,14 @@
   - Conversion to Markdown, LaTeX, HTML with proper escaping
   - Multi-page export with separators
   - 10 unit tests for ExportService
-- **12.4 — Батч-режим каталогом.** ⏸ Отложено
+- **12.4 — Батч-режим каталогом.** ✅ Выполнено:
+  - `BatchOptions` — configuration for batch processing (parallelism, recursion, patterns)
+  - `BatchResult` — per-file result container
+  - `BatchSummary` — aggregated batch results
+  - `BatchProcessor` — parallel directory processing service
+  - 5 unit tests for BatchProcessor
+
+**Этап 12 полностью завершён.**
 
 ---
 
