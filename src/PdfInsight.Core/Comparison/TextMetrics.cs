@@ -110,7 +110,7 @@ public static class TextMetrics
             for (var j = 1; j <= hypLen; j++)
             {
                 var cost = reference[i - 1]!.Equals(hypothesis[j - 1]!) ? 0 : 1;
-                
+
                 dp[i, j] = Math.Min(
                     Math.Min(dp[i - 1, j] + 1, dp[i, j - 1] + 1), // deletion or insertion
                     dp[i - 1, j - 1] + cost // substitution
@@ -122,14 +122,14 @@ public static class TextMetrics
         // For Levenshtein, the distance is exactly S + D + I
         // We can approximate by counting mismatches in the alignment
         var totalDistance = dp[refLen, hypLen];
-        
+
         // Heuristic: for same-length strings, most operations are substitutions
         // For different lengths, there are more deletions/insertions
         var lengthDiff = Math.Abs(refLen - hypLen);
-        
+
         if (totalDistance == 0)
             return (0, 0, 0);
-            
+
         // Simple split: if lengths differ, count length diff as deletions/insertions
         // Otherwise, count substitutions
         if (lengthDiff > 0)

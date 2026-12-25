@@ -50,11 +50,11 @@ public class QualityRegressionTests
     public void Table_Extraction_Quality_MeetsThreshold()
     {
         var (extracted, _) = ExtractText("table.pdf");
-        
+
         // Expected: simple 3-column table
         // This is a placeholder - actual expected text would be in golden fixture
         Assert.False(string.IsNullOrWhiteSpace(extracted), "Table extraction produced empty text");
-        
+
         // For now, just verify we got something
         Assert.NotEmpty(extracted);
     }
@@ -66,7 +66,7 @@ public class QualityRegressionTests
     public void TwoColumn_Extraction_PreservesContent()
     {
         var (extracted, _) = ExtractText("two-column.pdf");
-        
+
         Assert.False(string.IsNullOrWhiteSpace(extracted), "Two-column extraction produced empty text");
         Assert.NotEmpty(extracted);
     }
@@ -78,7 +78,7 @@ public class QualityRegressionTests
     public void SingleColumn_Extraction_Quality()
     {
         var (extracted, confidence) = ExtractText("single-column.pdf");
-        
+
         Assert.False(string.IsNullOrWhiteSpace(extracted), "Single-column extraction produced empty text");
         Assert.True(confidence >= 0.0, $"Confidence should be non-negative, got {confidence}");
     }
@@ -122,9 +122,9 @@ public class QualityRegressionTests
             .ToList();
 
         // Some blocks should be marked as furniture (header/footer/page number)
-        var furnitureBlocks = scored.Count(b => 
+        var furnitureBlocks = scored.Count(b =>
             b.Type == BlockType.Header || b.Type == BlockType.Footer || b.Type == BlockType.Footnote);
-        
+
         // Just verify the classification ran without errors
         Assert.True(furnitureBlocks >= 0, "Furniture detection should not crash");
     }
@@ -136,7 +136,7 @@ public class QualityRegressionTests
     public void Formula_Extraction_PreservesContent()
     {
         var (extracted, _) = ExtractText("formula.pdf");
-        
+
         Assert.False(string.IsNullOrWhiteSpace(extracted), "Formula extraction produced empty text");
         Assert.NotEmpty(extracted);
     }
@@ -149,9 +149,9 @@ public class QualityRegressionTests
     {
         var (extracted, _) = ExtractText("table.pdf");
         var reference = LoadGoldenReference("table.txt");
-        
+
         var cer = TextMetrics.ComputeCER(reference, extracted);
-        
+
         // For simple tables, CER should be low (< 0.1 = 10% character errors)
         // This threshold may need adjustment based on actual extraction quality
         Assert.True(cer < 0.5, $"CER too high: {cer:F3} (expected < 0.5)");
@@ -165,9 +165,9 @@ public class QualityRegressionTests
     {
         var (extracted, _) = ExtractText("table.pdf");
         var reference = LoadGoldenReference("table.txt");
-        
+
         var wer = TextMetrics.ComputeWER(reference, extracted);
-        
+
         // For simple tables, WER should be low (< 0.15 = 15% word errors)
         // This threshold may need adjustment based on actual extraction quality
         Assert.True(wer < 0.5, $"WER too high: {wer:F3} (expected < 0.5)");

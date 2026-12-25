@@ -22,7 +22,7 @@ public class OllamaVlmEngineTests
 
         using var http = new HttpClient { BaseAddress = new Uri("http://localhost:11434") };
         var logger = NullLogger<OllamaVlmEngine>.Instance;
-        
+
         var engine = new OllamaVlmEngine(http, options.Value, logger);
 
         // Timeout should be set from options
@@ -41,7 +41,7 @@ public class OllamaVlmEngineTests
         // Use a non-existent host to ensure connection fails
         using var http = new HttpClient { BaseAddress = new Uri("http://192.0.2.1:11434") }; // TEST-NET-1, reserved for documentation
         var logger = NullLogger<OllamaVlmEngine>.Instance;
-        
+
         var engine = new OllamaVlmEngine(http, options.Value, logger);
 
         var available = await engine.IsAvailableAsync();

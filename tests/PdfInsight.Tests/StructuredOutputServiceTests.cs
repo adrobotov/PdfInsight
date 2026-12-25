@@ -11,7 +11,7 @@ namespace PdfInsight.Tests;
 /// </summary>
 public class StructuredOutputServiceTests
 {
-    private readonly ILogger<StructuredOutputService> _logger = 
+    private readonly ILogger<StructuredOutputService> _logger =
         NullLogger<StructuredOutputService>.Instance;
 
     [Fact]
@@ -84,8 +84,8 @@ public class StructuredOutputServiceTests
         var jsonResponse = """{"name": "John", "age": 30}""";
         var mockEngine = new MockVlmEngine(jsonResponse);
         var service = new StructuredOutputService(mockEngine, _logger);
-        var schema = new StructuredOutputSchema 
-        { 
+        var schema = new StructuredOutputSchema
+        {
             Type = "form",
             Fields = new Dictionary<string, FieldDefinition>
             {

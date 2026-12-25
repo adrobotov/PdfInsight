@@ -122,7 +122,7 @@ public class TextMetricsTests
     public void CER_Monotonicity_IncreasesWithErrors()
     {
         const string reference = "the quick brown fox jumps over the lazy dog";
-        
+
         var cerIdentical = TextMetrics.ComputeCER(reference, reference);
         var cerOneError = TextMetrics.ComputeCER(reference, reference.Replace("quick", "slow"));
         var cerManyErrors = TextMetrics.ComputeCER(reference, "xxx yyy zzz");
@@ -136,7 +136,7 @@ public class TextMetricsTests
     public void WER_Monotonicity_IncreasesWithErrors()
     {
         const string reference = "the quick brown fox jumps over the lazy dog";
-        
+
         var werIdentical = TextMetrics.ComputeWER(reference, reference);
         var werOneError = TextMetrics.ComputeWER(reference, reference.Replace("quick", "slow"));
         var werManyErrors = TextMetrics.ComputeWER(reference, "xxx yyy zzz");

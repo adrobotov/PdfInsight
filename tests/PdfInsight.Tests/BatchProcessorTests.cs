@@ -63,7 +63,7 @@ public class BatchProcessorTests
     public async Task BatchProcessor_EmptyDirectory_ReturnsEmptySummary()
     {
         var tempDir = Path.GetTempPath();
-        
+
         // Just test that empty directory returns empty summary
         var processor = new BatchProcessor(null!, NullLogger<BatchProcessor>.Instance);
         var summary = await processor.ProcessDirectoryAsync(tempDir, new BatchOptions { FilePattern = "nonexistent_*.pdf" });

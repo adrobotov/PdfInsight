@@ -189,12 +189,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IVlmEngine>(sp =>
         {
             var options = sp.GetRequiredService<IOptions<VlmOptions>>().Value;
-            
+
             if (options.Provider.Equals("ollama", StringComparison.OrdinalIgnoreCase))
             {
                 return sp.GetRequiredService<OllamaVlmEngine>();
             }
-            
+
             // Default: llama-server
             return sp.GetRequiredService<VlmClient>();
         });

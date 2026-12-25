@@ -34,7 +34,7 @@ public sealed record RegionCacheKey(
         sb.Append('-');
         sb.Append(PageNumber);
         sb.Append('-');
-        
+
         if (Bbox is not null)
         {
             sb.Append(HashString(string.Join(",", Bbox)));
@@ -43,11 +43,11 @@ public sealed record RegionCacheKey(
         {
             sb.Append("full");
         }
-        
+
         sb.Append('-');
         sb.Append(Dpi);
         sb.Append('-');
-        
+
         if (Instruction is not null)
         {
             sb.Append(HashString(Instruction));
@@ -56,13 +56,13 @@ public sealed record RegionCacheKey(
         {
             sb.Append("default");
         }
-        
+
         if (Variant is not null)
         {
             sb.Append('-');
             sb.Append(HashString(Variant));
         }
-        
+
         return sb.ToString();
     }
 
@@ -106,7 +106,7 @@ public sealed class InMemoryRegionCache : IRegionCache
     public Task<string?> TryReadAsync(RegionCacheKey key, CancellationToken cancellationToken = default)
     {
         var keyString = key.ToKeyString();
-        
+
         lock (_lock)
         {
             if (_cache.TryGetValue(keyString, out var entry))
@@ -115,24 +115,24 @@ public sealed class InMemoryRegionCache : IRegionCache
                 {
                     return Task.FromResult<string?>(entry.Content);
                 }
-                
+
                 // Expired, remove it
                 _cache.Remove(keyString);
             }
         }
-        
+
         return Task.FromResult<string?>(null);
     }
 
     public Task WriteAsync(RegionCacheKey key, string content, CancellationToken cancellationToken = default)
     {
         var keyString = key.ToKeyString();
-        
+
         lock (_lock)
         {
             _cache[keyString] = new CacheEntry(content, DateTime.UtcNow);
         }
-        
+
         return Task.CompletedTask;
     }
 
@@ -144,13 +144,13 @@ public sealed class InMemoryRegionCache : IRegionCache
                 .Where(kvp => DateTime.UtcNow - kvp.Value.CreatedAt >= _ttl)
                 .Select(kvp => kvp.Key)
                 .ToList();
-                
+
             foreach (var key in expired)
             {
                 _cache.Remove(key);
             }
         }
-        
+
         return Task.CompletedTask;
     }
 

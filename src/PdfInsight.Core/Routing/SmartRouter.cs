@@ -29,7 +29,7 @@ public sealed class SmartRouter
         {
             var cer = TextMetrics.ComputeCER(vlmReferenceText, textLayerText);
             var wer = TextMetrics.ComputeWER(vlmReferenceText, textLayerText);
-            
+
             return cer > _cerThreshold || wer > _werThreshold;
         }
 
@@ -83,7 +83,7 @@ public sealed class SmartRouter
         // - Repeated characters (rn->m, cl->d, etc.)
         // - Mixed case in unexpected places
         // - Unusual punctuation sequences
-        
+
         var suspiciousPatterns = 0;
 
         // Check for repeated characters that might be OCR errors
@@ -134,7 +134,7 @@ public sealed class SmartRouter
         // Calculate Shannon entropy
         var total = (double)freq.Values.Sum();
         var entropy = 0.0;
-        
+
         foreach (var count in freq.Values)
         {
             var probability = count / total;

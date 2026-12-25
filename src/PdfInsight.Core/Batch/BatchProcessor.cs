@@ -113,7 +113,7 @@ public sealed class BatchProcessor(
             async (file, token) =>
             {
                 var result = await ProcessFileAsync(file, token);
-                
+
                 lock (summary.Results)
                 {
                     summary.Results.Add(result);
