@@ -84,7 +84,11 @@
   - Heuristic-based estimation when no reference available
   - Entropy analysis and special character ratio detection
   - 9 unit tests for SmartRouter
-- **10.4 — Кэш по регионам.** ⏸ Отложено
+- **10.4 — Кэш по регионам.** ✅ Выполнено:
+  - `RegionCacheKey` — cache key for specific page region (bbox)
+  - `IRegionCache` — interface for region-level caching
+  - `InMemoryRegionCache` — in-memory implementation with TTL
+  - 7 unit tests for RegionCache
 
 ---
 
