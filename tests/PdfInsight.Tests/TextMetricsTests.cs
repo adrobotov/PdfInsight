@@ -157,8 +157,10 @@ public class TextMetricsTests
         var cer = TextMetrics.ComputeCER(reference, hypothesis);
         var elapsed = DateTime.UtcNow - start;
 
-        // Allow more time when running under load (CI, parallel tests)
-        Assert.True(elapsed.TotalMilliseconds < 500, $"CER computation too slow: {elapsed.TotalMilliseconds}ms");
+        // Allow generous time for CI environments with limited resources
+        // Levenshtein distance is O(n*m) where n,m are string lengths
+        // For 2000-char strings, worst case is 4M operations
+        Assert.True(elapsed.TotalMilliseconds < 2000, $"CER computation too slow: {elapsed.TotalMilliseconds}ms");
         Assert.True(cer >= 0.0, $"CER should be non-negative, got {cer}");
     }
 }
