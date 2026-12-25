@@ -79,7 +79,11 @@
   - `PipelineOptions.MaxVlmCallsPerDocument` — configuration option (0 = unlimited)
   - Integration in VlmTranscriptionService and VlmRepairService
   - 5 unit tests for VlmCallBudget
-- **10.3 — Умный роутинг.** ⏸ Отложено (требует CER из этапа 8)
+- **10.3 — Умный роутинг.** ✅ Выполнено:
+  - `SmartRouter` — quality-based routing decision using CER/WER metrics
+  - Heuristic-based estimation when no reference available
+  - Entropy analysis and special character ratio detection
+  - 9 unit tests for SmartRouter
 - **10.4 — Кэш по регионам.** ⏸ Отложено
 
 ---
