@@ -121,7 +121,12 @@
   - `StructuredVlmResponse` — parsed response container
   - `StructuredOutputService` — schema-driven parsing of VLM output
   - 6 unit tests for StructuredOutputService
-- **12.3 — Экспорт.** ⏸ Отложено
+- **12.3 — Экспорт.** ✅ Выполнено:
+  - `ExportFormat` — enum: Text, Markdown, LaTeX, HTML
+  - `ExportService` — multi-format export service
+  - Conversion to Markdown, LaTeX, HTML with proper escaping
+  - Multi-page export with separators
+  - 10 unit tests for ExportService
 - **12.4 — Батч-режим каталогом.** ⏸ Отложено
 
 ---
