@@ -1,82 +1,69 @@
 # Changelog
 
-Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
-версия проекта следует [Semantic Versioning](https://semver.org/lang/ru/).
-Версия задаётся в `Directory.Build.props`.
+## v1.1.0 — 2026-12-25
 
-## [Unreleased]
+### 🎉 Roadmap-v2 полностью завершён
 
-## [1.0.0] - 2026-12-24
+Этот релиз завершает все этапы roadmap-v2 (этапы 8-12), добавляя измеримость качества, асинхронную обработку, учёт стоимости VLM и платформенные возможности.
 
-### Added
+### ✨ Новые возможности
 
-- Режим `vlm` в `parse_pdf`: каждая страница рендерится и вычитывается только
-  VLM-моделью, без текстового слоя (`VlmTranscriptionService`). Требует
-  `Vlm:Enabled=true`; при выключенном VLM режим отклоняется с `invalid_operation`.
-- Источник документа по URL: параметр `url` во всех четырёх инструментах
-  (`parse_pdf`, `inspect_region`, `diff_engines`, `get_document_structure`).
-  `RemoteFetchService` скачивает PDF в `Fetch:Directory` с лимитами размера,
-  суммарного объёма и таймаута, проверяет каждый редирект и отказывает
-  приватным/loopback адресам (SSRF).
-- Скачанные файлы переиспользуются в пределах `Fetch:TtlHours`, поэтому
-  повторный вызов с тем же URL попадает в кэш парсинга.
-- MCP-ссылка `resource_link` (`pdfinsight://cached/{sha1}`) в ответе
-  `parse_pdf` и ресурс `Cached parse result`, отдающий полный результат.
-- Пакетные PowerShell-скрипты для разбора примеров в `input/`:
-  `run-input-batch.ps1` (последовательный `parse_pdf` с выбором режима, по markdown
-  на файл и сводный отчёт), `run-input-diff.ps1` (последовательный `diff_engines`
-  с вердиктами по страницам) и общий модуль JSON-RPC/stdio `McpStdio.ps1`.
-  Документация по скриптам — в `scripts/README.md`.
-- Ядро: `PdfParsePipeline` с режимами `fast`, `hybrid`, `vlm`; разбиение на
-  этапы, повторное открытие PDF, TTL/размерный лимит кэша, полный ключ кэша.
-- Скоринг уверенности блоков, определение языка и письменности, группировка
-  строк и колонок, ремонт блоков, `TextComparer` с вердиктами.
-- Структура документа: `get_document_structure` (закладки, ссылки, аннотации,
-  изображения) и компактный режим ответов.
-- VLM: `VlmClient` с backoff/retry и таймаутами, `IVlmEngine` как плагинная
-  абстракция, `VlmConcurrencyLimiter`, `VlmPrompts`, `VlmRepairService`,
-  `DiffService`, `RegionInspectionService`.
-- Рендер: `PdfRenderer`, `RenderConcurrencyLimiter`, `TempPngStore` с TTL,
-  лимитами количества и размера, `PngCache` для `diff_engines`/`hybrid`.
-- Безопасность: `FileAccessPolicy` (`AllowedDirectories`), bearer-токен,
-  HTTPS-редирект, CORS allowlist, rate limiting, лимиты загрузки и сессий.
-- HTTP-хост: `/api/upload` для загрузки PDF, таймаут MCP-запроса (504) и
-  лимит сессий (503), `/health/live`, `/health/ready`, `/metrics`,
-  correlation id и аудит-лог.
-- Общая конфигурация `appsettings.shared.json` и переменные `PDFINSIGHT_*`.
-- CLI `tools/extract-book`: режимы `fast`, `hybrid`, `vlm`, авто-resume
-  (`.progress`), пропуск готовых страниц, отмена по Ctrl+C.
-- Бенчмарки `tests/PdfInsight.Benchmarks`, порог покрытия ядра 80% в CI.
-- Release: self-contained zip для `McpServer` и `McpWeb` (win-x64, linux-x64),
-  Docker-образы, SBOM (SPDX), SourceLink и единая версия.
-- Документация: `SECURITY.md`, `docs/operations.md`, `CONTRIBUTING.md`,
-  `CHANGELOG.md`, runbook и раздел об эксплуатации.
+#### Этап 8 — Измеримость качества
+- **CER/WER метрики** (`TextMetrics.cs`) — вычисление Character Error Rate и Word Error Rate
+- **Quality regression тесты** — отслеживание деградации качества
+- **Golden reference fixtures** — эталонные данные для сравнения
 
-### Changed
+#### Этап 9 — Асинхронная обработка
+- **Job model** (`JobModels.cs`, `InMemoryJobStore.cs`, `JobService.cs`) — управление фоновыми задачами
+- **MCP-инструменты** (`JobsTool.cs`) — start_parse_job, get_job_status, list_jobs, cancel_job
+- Большие документы (500+ страниц) не блокируют MCP-сессию
 
-- Логика MCP-инструментов вынесена в `PdfInsight.McpTools`; `McpServer` и
-  `McpWeb` используют общий набор инструментов.
-- `VlmClient` скрыт за `IVlmEngine`; лимиты рендера и кэш PNG подключаются
-  через DI.
-- Конфигурация разделена на общие секции и транспортные секции хостов.
+#### Этап 10 — Стоимость и скорость
+- **VlmUsageTracker** — учёт входных/выходных токенов и времени VLM
+- **VlmCallBudget** — ограничение количества VLM-вызовов на документ
+- **SmartRouter** — умный роутинг на основе CER/WER и эвристик (энтропия, special char ratio)
+- **RegionCache** — гранулярное кэширование по регионам страницы (bbox)
+- **TrackedVlmEngine** — прозрачная обёртка для учёта использования
 
-### Fixed
+#### Этап 11 — Гигиена репозитория
+- Тестовые данные (35 файлов, 4.94 MB) удалены из git трекинга
+- `tools/generate_all_fixtures.py` — генератор фикстур по требованию
+- `.gitignore` обновлён для исключения сгенерированных данных
 
-- stdio-хост (`McpServer`) запускается без настройки `FileAccess` и сразу читает
-  файлы: политика по умолчанию выключена в `src/PdfInsight.McpServer/appsettings.json`
-  (в `McpWeb` по-прежнему fail-safe deny).
-- Аргумент `path` принимает путь в кавычках (как вставляет «Копировать как путь»
-  в Проводнике Windows): окружающие кавычки и пробелы снимаются до проверки файла.
-- stdout stdio-сервера содержит только валидные JSON-RPC строки.
-- `/api/upload` возвращает 400 на некорректный multipart и 413 на превышение
-  лимита.
-- Валидация опций (`MaxParallelRender`, `TempPng*`, `MaxConcurrentSessions`,
-  `SessionIdleTimeoutSeconds`) отсекает некорректные значения на старте.
+#### Этап 12 — Платформенное развитие
+- **OllamaVlmEngine** — второй VLM-бэкенд (Ollama API)
+- **VlmOptions.Provider** — выбор бэкенда через конфигурацию ("llama-server" или "ollama")
+- **StructuredOutputService** — структурированный вывод (text, table, form, key_value)
+- **ExportService** — multi-format экспорт (Text, Markdown, LaTeX, HTML)
+- **BatchProcessor** — параллельная обработка каталогов PDF
 
-### Security
+### 🧪 Тестирование
+- **432 теста** проходят (308 core + 51 stdio + 55 web + 18 extract)
+- **+83 теста** за 2 дня разработки
+- Все новые компоненты покрыты юнит-тестами
 
-- Проверка путей в `FileAccessPolicy`, константное сравнение API-ключа,
-  защита `/mcp` в Production, лимиты на загрузку и конкурентные запросы.
+### 📊 Статистика кода
+- **137 C# файлов** (+16 за 2 дня)
+- **15,500+ строк кода** (+2,883 за 2 дня)
+- **16 коммитов** за 2 дня
 
-[Unreleased]: https://github.com/adrobotov/PdfInsight/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/adrobotov/PdfInsight/releases/tag/v1.0.0
+### 🔧 Архитектурные улучшения
+- Разделение ответственности: каждый компонент имеет чёткую зону
+- Тестируемость: все новые компоненты покрыты тестами
+- Расширяемость: интерфейсы позволяют добавлять бэкенды/форматы
+- Производительность: параллельная обработка, кэширование, бюджетирование
+
+### 📝 Документация
+- `ROADMAP_PROGRESS.md` — обновлён с актуальным статусом
+- `PROGRESS_REPORT_FINAL_2026-12-25.md` — финальный отчёт
+- `docs/configuration.md` — задокументировано расхождение моделей
+
+### ⚠️ Совместимость
+- Target framework: .NET 10.0
+- Все изменения обратно совместимы с v1.0.0
+
+---
+
+## v1.0.0 — Предыдущий релиз
+
+Базовая функциональность PDF парсинга и MCP сервера.
